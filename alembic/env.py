@@ -23,7 +23,10 @@ from app.models import (  # noqa: F401 — register models
     TrainingPlan,
     TrainingPlanSession,
     User,
+    WebAuthnChallenge,
+    WebAuthnCredential,
 )
+
 
 config = context.config
 if config.config_file_name is not None:

@@ -26,3 +26,9 @@ class User(Base):
     )
 
     sessions = relationship("Session", back_populates="user", cascade="all, delete-orphan")
+    webauthn_credentials = relationship(
+        "WebAuthnCredential", back_populates="user", cascade="all, delete-orphan"
+    )
+    webauthn_challenges = relationship(
+        "WebAuthnChallenge", back_populates="user", cascade="all, delete-orphan"
+    )

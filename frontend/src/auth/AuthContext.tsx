@@ -10,12 +10,14 @@ import {
 
 import { ApiError, api } from "../api/client";
 import type { User } from "../api/types";
+import { authenticateWithPasskey } from "../lib/passkeys";
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   error: string | null;
   login: (username: string, password: string) => Promise<void>;
+  loginWithPasskey: () => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -52,14 +54,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(me);
   }, []);
 
+  const loginWithPasskey = useCallback(async () => {
+    setError(null);
+    const me = await authenticateWithPasskey();
+    setUser(me);
+  }, []);
+
   const logout = useCallback(async () => {
     await api.logout();
     setUser(null);
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, error, login, logout, refresh }),
-    [user, loading, error, login, logout, refresh],
+    () => ({ user, loading, error, login, loginWithPasskey, logout, refresh }),
+    [user, loading, error, login, loginWithPasskey, logout, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
