@@ -2,7 +2,7 @@
 
 Lean self-hosted personal running & training web app, designed for a single-user OVH VPS.
 
-**PR 3 (`feat/garmin-personal-api`)** adds pull-based Garmin Connect Personal API sync: Fernet-encrypted key storage, 24h bearer caching, on-demand + scheduled activity/health pulls, and live Sync & Settings wiring.
+**PR 5 (`feat/ai-proposals`)** adds review-before-apply AI coaching proposals: `ai_proposals` schema, deterministic local analyzer (no external LLM keys), accept/reject/undo with atomic plan snapshots, and Training Plan UI wiring.
 
 ## Architecture
 
@@ -38,6 +38,12 @@ Internet → Caddy (TLS :443)
 | GET | `/prs` | session |
 | GET | `/analytics/heatmap?year=YYYY` | session |
 | GET | `/training-plans`, `/training-plans/{id}` | session |
+| GET | `/coaching/proposals` | session |
+| POST | `/coaching/proposals` | session |
+| POST | `/coaching/proposals/generate` | session |
+| POST | `/coaching/proposals/{id}/accept` | session |
+| POST | `/coaching/proposals/{id}/reject` | session |
+| POST | `/coaching/proposals/{id}/undo` | session |
 | GET | `/export/json` | session |
 | GET | `/integrations/garmin/status` | session |
 | POST | `/integrations/garmin/key` | session |
@@ -49,7 +55,7 @@ Internet → Caddy (TLS :443)
 1. **Dashboard** — KPI strip, monthly/weekly trends, year heatmap, recent activities  
 2. **KPIs & PRs** — 5K / 10K / HM vs 2027 targets, longest run, biggest climb  
 3. **Activity detail** — summary, GPS track, pace/HR/elevation streams, splits  
-4. **Training plan** — active rebuild table + collapsible blocks  
+4. **Training plan** — active rebuild table, coaching proposals (review-before-apply), collapsible blocks  
 5. **Sync & Settings** — Garmin Personal API connect/rotate/disconnect, Sync now, CSV/FIT upload, JSON export, passkey management, theme toggle  
 
 ## Local development
@@ -106,5 +112,4 @@ npm run build
 
 ## Explicitly deferred
 
-- `ai_proposals` / AI coaching
 - Read-only MCP server

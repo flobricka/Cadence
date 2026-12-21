@@ -8,6 +8,9 @@ import type {
 import type {
   ActivityDetail,
   ActivityList,
+  AiProposal,
+  AiProposalGenerateResult,
+  AiProposalList,
   ApiErrorBody,
   GarminKeyStored,
   GarminStatus,
@@ -128,6 +131,36 @@ export const api = {
 
   getTrainingPlan(id: number): Promise<TrainingPlan> {
     return request<TrainingPlan>(`/api/v1/training-plans/${id}`);
+  },
+
+  listProposals(status?: string): Promise<AiProposalList> {
+    const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
+    return request<AiProposalList>(`/api/v1/coaching/proposals${suffix}`);
+  },
+
+  generateProposals(): Promise<AiProposalGenerateResult> {
+    return request<AiProposalGenerateResult>("/api/v1/coaching/proposals/generate", {
+      method: "POST",
+    });
+  },
+
+  acceptProposal(id: number): Promise<AiProposal> {
+    return request<AiProposal>(`/api/v1/coaching/proposals/${id}/accept`, {
+      method: "POST",
+    });
+  },
+
+  rejectProposal(id: number, rejectionNote?: string | null): Promise<AiProposal> {
+    return request<AiProposal>(`/api/v1/coaching/proposals/${id}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ rejection_note: rejectionNote || null }),
+    });
+  },
+
+  undoProposal(id: number): Promise<AiProposal> {
+    return request<AiProposal>(`/api/v1/coaching/proposals/${id}/undo`, {
+      method: "POST",
+    });
   },
 
   importCsv(file: File): Promise<ImportResult> {

@@ -15,6 +15,7 @@ from app.db import Base
 from app.models import (  # noqa: F401 — register models
     Activity,
     ActivityStream,
+    AiProposal,
     DailyHealth,
     IntegrationCredential,
     PersonalRecord,

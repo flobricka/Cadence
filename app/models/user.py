@@ -32,3 +32,6 @@ class User(Base):
     webauthn_challenges = relationship(
         "WebAuthnChallenge", back_populates="user", cascade="all, delete-orphan"
     )
+    ai_proposals = relationship(
+        "AiProposal", back_populates="user", cascade="all, delete-orphan"
+    )

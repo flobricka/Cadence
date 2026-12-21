@@ -775,6 +775,74 @@ table.data tr:last-child td {
   margin-left: 0.45rem;
 }
 
+.proposal-list {
+  gap: 0;
+}
+
+.proposal-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.proposal-row:last-child {
+  border-bottom: 0;
+}
+
+.proposal-row-accepted {
+  padding: var(--space-3) 0;
+}
+
+.proposal-title {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.evidence-pill {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.proposal-diffs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.diff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.diff-list li {
+  display: grid;
+  grid-template-columns: minmax(5rem, 7rem) minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+  font-size: 0.875rem;
+}
+
+.diff-label {
+  color: var(--text-secondary);
+}
+
+.diff-before {
+  color: var(--text-secondary);
+}
+
+.diff-after {
+  color: var(--text);
+}
+
 .accordion > button {
   width: 100%;
   text-align: left;
