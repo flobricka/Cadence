@@ -18,7 +18,7 @@ Internet → Caddy (TLS :443)
 | --- | --- |
 | UI | Vite + React + TypeScript, Inter, light/dark semantic tokens |
 | API | Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic |
-| Auth | Argon2id password + server-backed `HttpOnly` session cookies |
+| Auth | Argon2id password + WebAuthn passkeys + server-backed `HttpOnly` session cookies |
 | Secrets at rest | Fernet (`integration_credentials.ciphertext`) |
 | Ingest | Garmin Connect Activities CSV + `.fit` via `fitdecode` |
 | Deploy | Multi-stage non-root Docker (Node + Python + Caddy), loopback binds |
@@ -29,6 +29,9 @@ Internet → Caddy (TLS :443)
 | --- | --- | --- |
 | GET | `/health` | public |
 | POST | `/auth/login`, `/auth/logout` | public |
+| POST | `/auth/passkeys/login/options`, `/auth/passkeys/login/verify` | public |
+| POST | `/auth/passkeys/register/options`, `/auth/passkeys/register/verify` | session |
+| GET / DELETE | `/auth/passkeys`, `/auth/passkeys/{id}` | session |
 | GET | `/auth/me` | session |
 | POST | `/imports/csv`, `/imports/fit` | session |
 | GET | `/activities`, `/activities/{id}` | session |
@@ -47,7 +50,7 @@ Internet → Caddy (TLS :443)
 2. **KPIs & PRs** — 5K / 10K / HM vs 2027 targets, longest run, biggest climb  
 3. **Activity detail** — summary, GPS track, pace/HR/elevation streams, splits  
 4. **Training plan** — active rebuild table + collapsible blocks  
-5. **Sync & Settings** — Garmin Personal API connect/rotate/disconnect, Sync now, CSV/FIT upload, JSON export, theme toggle  
+5. **Sync & Settings** — Garmin Personal API connect/rotate/disconnect, Sync now, CSV/FIT upload, JSON export, passkey management, theme toggle  
 
 ## Local development
 
@@ -103,6 +106,5 @@ npm run build
 
 ## Explicitly deferred
 
-- WebAuthn Passkeys
 - `ai_proposals` / AI coaching
 - Read-only MCP server

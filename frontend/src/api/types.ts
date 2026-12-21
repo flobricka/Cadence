@@ -185,6 +185,17 @@ export interface GarminSyncResult {
   detail: string;
 }
 
+export interface Passkey {
+  id: number;
+  label: string | null;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface PasskeyList {
+  items: Passkey[];
+}
+
 export interface ApiErrorBody {
   detail?: string | Array<{ msg?: string }>;
 }

@@ -14,3 +14,5 @@ async def test_security_headers_present(client: AsyncClient) -> None:
     assert headers["cross-origin-resource-policy"] == "same-origin"
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert "publickey-credentials-get=(self)" in headers["permissions-policy"]
+    assert "publickey-credentials-create=(self)" in headers["permissions-policy"]

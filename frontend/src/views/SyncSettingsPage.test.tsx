@@ -120,19 +120,43 @@ const { ApiErrorMock, apiMock } = vi.hoisted(() => {
       importFit: vi.fn(),
       exportJson: vi.fn(),
       getHeatmap: vi.fn(),
+      listPasskeys: vi.fn(async () => ({
+        items: [] as Array<{
+          id: number;
+          label: string | null;
+          created_at: string;
+          last_used_at: string | null;
+        }>,
+      })),
+      revokePasskey: vi.fn(async () => undefined),
+      passkeyRegisterOptions: vi.fn(),
+      passkeyRegisterVerify: vi.fn(),
     },
   };
 });
+
+const passkeyLib = vi.hoisted(() => ({
+  passkeysSupported: vi.fn(() => true),
+  describePasskeyError: vi.fn((err: unknown) =>
+    err instanceof Error ? err.message : "Passkey failed",
+  ),
+  registerPasskey: vi.fn(),
+  authenticateWithPasskey: vi.fn(),
+}));
 
 vi.mock("../api/client", () => ({
   ApiError: ApiErrorMock,
   api: apiMock,
 }));
 
+vi.mock("../lib/passkeys", () => passkeyLib);
+
 describe("SyncSettingsPage Garmin flows", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    passkeyLib.passkeysSupported.mockReturnValue(true);
+    apiMock.listPasskeys.mockResolvedValue({ items: [] });
     apiMock.garminStatus.mockResolvedValue(disconnectedStatus);
     apiMock.storeGarminKey.mockResolvedValue({
       detail: "Garmin Personal API key stored encrypted at rest.",
@@ -210,6 +234,51 @@ describe("SyncSettingsPage Garmin flows", () => {
     });
     expect(await screen.findByText(/Synced 2 activities/i)).toBeInTheDocument();
     expect(screen.getAllByText(/0, confirmed/i).length).toBeGreaterThan(0);
+  });
+
+  it("registers and revokes a passkey from Security / Passkeys", async () => {
+    passkeyLib.registerPasskey.mockImplementation(async () => {
+      apiMock.listPasskeys.mockResolvedValue({
+        items: [
+          {
+            id: 9,
+            label: "iPhone Face ID",
+            created_at: "2026-12-21T12:00:00Z",
+            last_used_at: null,
+          },
+        ],
+      });
+      return {
+        id: 9,
+        label: "iPhone Face ID",
+        created_at: "2026-12-21T12:00:00Z",
+        last_used_at: null,
+      };
+    });
+    apiMock.revokePasskey.mockImplementation(async () => {
+      apiMock.listPasskeys.mockResolvedValue({ items: [] });
+    });
+
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { name: "Security / Passkeys" }),
+    ).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Passkey device label"), "iPhone Face ID");
+    await userEvent.click(screen.getByRole("button", { name: "Register passkey" }));
+
+    await waitFor(() => {
+      expect(passkeyLib.registerPasskey).toHaveBeenCalledWith("iPhone Face ID");
+    });
+    expect(await screen.findByText("iPhone Face ID")).toBeInTheDocument();
+    expect(screen.getByText(/Passkey registered/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    await waitFor(() => {
+      expect(apiMock.revokePasskey).toHaveBeenCalledWith(9);
+    });
+    expect(await screen.findByText(/Passkey revoked/i)).toBeInTheDocument();
+    expect(screen.getByText(/No passkeys registered yet/i)).toBeInTheDocument();
   });
 });
 

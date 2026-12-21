@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     garmin_http_max_retries: int = 3
     garmin_token_refresh_buffer_minutes: int = 30
 
+    # WebAuthn / passkeys (alongside Argon2id password fallback)
+    webauthn_rp_id: str = "localhost"
+    webauthn_rp_name: str = "Cadence"
+    webauthn_origin: str = "http://localhost:5173"
+    webauthn_challenge_ttl_seconds: int = 300
+
     @field_validator("cookie_samesite", mode="before")
     @classmethod
     def normalize_samesite(cls, value: object) -> str:
@@ -55,6 +61,22 @@ class Settings(BaseSettings):
         if normalized not in {"lax", "strict", "none"}:
             raise ValueError("COOKIE_SAMESITE must be lax, strict, or none")
         return normalized
+
+    @field_validator("webauthn_origin")
+    @classmethod
+    def normalize_origin(cls, value: str) -> str:
+        origin = value.strip().rstrip("/")
+        if not origin.startswith(("http://", "https://")):
+            raise ValueError("WEBAUTHN_ORIGIN must be an absolute http(s) origin")
+        return origin
+
+    @field_validator("webauthn_rp_id")
+    @classmethod
+    def normalize_rp_id(cls, value: str) -> str:
+        rp_id = value.strip().lower()
+        if not rp_id:
+            raise ValueError("WEBAUTHN_RP_ID must be non-empty")
+        return rp_id
 
     @property
     def is_production(self) -> bool:

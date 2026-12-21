@@ -22,7 +22,10 @@ SECURITY_HEADERS: dict[str, str] = {
     "Cross-Origin-Resource-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+    "Permissions-Policy": (
+        "geolocation=(), microphone=(), camera=(), "
+        "publickey-credentials-get=(self), publickey-credentials-create=(self)"
+    ),
     "X-Frame-Options": "DENY",
 }
 

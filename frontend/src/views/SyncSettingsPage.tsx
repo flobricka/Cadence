@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { ApiError, api } from "../api/client";
-import type { GarminStatus, HealthMetricStatus, ImportResult } from "../api/types";
+import type {
+  GarminStatus,
+  HealthMetricStatus,
+  ImportResult,
+  Passkey,
+} from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ThemeToggle } from "../layout/ThemeToggle";
+import { describePasskeyError, passkeysSupported, registerPasskey } from "../lib/passkeys";
 import {
   formatLastSyncLabel,
   readLastSync,
@@ -44,6 +50,17 @@ function formatKeyExpiry(iso: string | null): string | null {
   }).format(date);
 }
 
+function formatPasskeyWhen(iso: string | null): string {
+  if (!iso) return "Never";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
+
 export function SyncSettingsPage() {
   const { user, logout } = useAuth();
   const [csvResult, setCsvResult] = useState<ImportResult | null>(null);
@@ -60,6 +77,10 @@ export function SyncSettingsPage() {
   const [apiKey, setApiKey] = useState("");
   const [keyExpiresAt, setKeyExpiresAt] = useState("");
   const [hiddenMetrics, setHiddenMetrics] = useState<Set<string>>(new Set());
+  const [passkeys, setPasskeys] = useState<Passkey[]>([]);
+  const [passkeyLabel, setPasskeyLabel] = useState("");
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const canUsePasskey = passkeysSupported();
 
   const refreshStatus = useCallback(async () => {
     const next = await api.garminStatus();
@@ -73,12 +94,20 @@ export function SyncSettingsPage() {
     return next;
   }, []);
 
+  const refreshPasskeys = useCallback(async () => {
+    const listed = await api.listPasskeys();
+    setPasskeys(listed.items);
+  }, []);
+
   useEffect(() => {
     setLastSync(readLastSync());
     void refreshStatus().catch(() => {
       /* ignore bootstrap errors */
     });
-  }, [refreshStatus]);
+    void refreshPasskeys().catch(() => {
+      /* ignore bootstrap errors */
+    });
+  }, [refreshStatus, refreshPasskeys]);
 
   async function onCsv(file: File | null) {
     if (!file) return;
@@ -195,6 +224,42 @@ export function SyncSettingsPage() {
       setError(err instanceof ApiError ? err.message : "Disconnect failed");
     } finally {
       setKeyBusy(false);
+    }
+  }
+
+  async function onRegisterPasskey(event: FormEvent) {
+    event.preventDefault();
+    if (!canUsePasskey) {
+      setError("Passkeys are not supported in this browser.");
+      return;
+    }
+    setPasskeyBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await registerPasskey(passkeyLabel.trim() || null);
+      setPasskeyLabel("");
+      setMessage("Passkey registered. Password login remains available as fallback.");
+      await refreshPasskeys();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : describePasskeyError(err));
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
+
+  async function onRevokePasskey(id: number) {
+    setPasskeyBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.revokePasskey(id);
+      setMessage("Passkey revoked.");
+      await refreshPasskeys();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not revoke passkey");
+    } finally {
+      setPasskeyBusy(false);
     }
   }
 
@@ -443,6 +508,70 @@ export function SyncSettingsPage() {
                   }}
                 >
                   {actionLabel(metric.state)}
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      <section className="section" aria-label="Security / Passkeys">
+        <div className="panel stack">
+          <div className="section-title">
+            <h2>Security / Passkeys</h2>
+            <p className="muted">
+              Face ID, Touch ID, or a security key — Argon2id password remains as fallback
+            </p>
+          </div>
+
+          <form className="stack" onSubmit={(e) => void onRegisterPasskey(e)}>
+            <label className="stack">
+              <span className="muted">Device label (optional)</span>
+              <input
+                type="text"
+                name="passkey_label"
+                maxLength={128}
+                placeholder="iPhone Face ID"
+                value={passkeyLabel}
+                onChange={(e) => setPasskeyLabel(e.target.value)}
+                aria-label="Passkey device label"
+                disabled={!canUsePasskey || passkeyBusy}
+              />
+            </label>
+            <div className="row">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={!canUsePasskey || passkeyBusy}
+              >
+                {passkeyBusy ? "Waiting…" : "Register passkey"}
+              </button>
+            </div>
+            {!canUsePasskey ? (
+              <p className="muted">Passkeys are not supported in this browser.</p>
+            ) : null}
+          </form>
+
+          {passkeys.length === 0 ? (
+            <p className="muted">No passkeys registered yet.</p>
+          ) : (
+            passkeys.map((passkey) => (
+              <div className="status-row" key={passkey.id}>
+                <strong>{passkey.label || "Untitled passkey"}</strong>
+                <span className="muted metric">
+                  Created {formatPasskeyWhen(passkey.created_at)} · Last used{" "}
+                  {formatPasskeyWhen(passkey.last_used_at)}
+                </span>
+                <span className="status-pill" data-state="confirmed">
+                  0, confirmed
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={passkeyBusy}
+                  onClick={() => void onRevokePasskey(passkey.id)}
+                >
+                  Revoke
                 </button>
               </div>
             ))

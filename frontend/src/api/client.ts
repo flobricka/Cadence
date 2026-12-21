@@ -1,4 +1,11 @@
 import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
+} from "@simplewebauthn/browser";
+
+import type {
   ActivityDetail,
   ActivityList,
   ApiErrorBody,
@@ -7,6 +14,8 @@ import type {
   GarminSyncResult,
   Heatmap,
   ImportResult,
+  Passkey,
+  PasskeyList,
   PRReport,
   TrainingPlan,
   TrainingPlanList,
@@ -175,5 +184,38 @@ export const api = {
       method: "POST",
       body: JSON.stringify(days != null ? { days } : {}),
     });
+  },
+
+  passkeyRegisterOptions(): Promise<PublicKeyCredentialCreationOptionsJSON> {
+    return request("/api/v1/auth/passkeys/register/options", { method: "POST" });
+  },
+
+  passkeyRegisterVerify(
+    credential: RegistrationResponseJSON,
+    label?: string | null,
+  ): Promise<Passkey> {
+    return request<Passkey>("/api/v1/auth/passkeys/register/verify", {
+      method: "POST",
+      body: JSON.stringify({ credential, label: label || null }),
+    });
+  },
+
+  passkeyLoginOptions(): Promise<PublicKeyCredentialRequestOptionsJSON> {
+    return request("/api/v1/auth/passkeys/login/options", { method: "POST" });
+  },
+
+  passkeyLoginVerify(credential: AuthenticationResponseJSON): Promise<User> {
+    return request<User>("/api/v1/auth/passkeys/login/verify", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
+    });
+  },
+
+  listPasskeys(): Promise<PasskeyList> {
+    return request<PasskeyList>("/api/v1/auth/passkeys");
+  },
+
+  revokePasskey(id: number): Promise<void> {
+    return request<void>(`/api/v1/auth/passkeys/${id}`, { method: "DELETE" });
   },
 };
