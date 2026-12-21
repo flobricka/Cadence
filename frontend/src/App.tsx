@@ -5,6 +5,7 @@ import { LoginPage } from "./auth/LoginPage";
 import { RequireAuth } from "./auth/RequireAuth";
 import { AppShell } from "./layout/AppShell";
 import { ActivityDetailPage } from "./views/ActivityDetailPage";
+import { ActivityListPage } from "./views/ActivityListPage";
 import { DashboardPage } from "./views/DashboardPage";
 import { KpisPage } from "./views/KpisPage";
 import { SyncSettingsPage } from "./views/SyncSettingsPage";
@@ -25,6 +26,7 @@ export default function App() {
           >
             <Route index element={<DashboardPage />} />
             <Route path="kpis" element={<KpisPage />} />
+            <Route path="activities" element={<ActivityListPage />} />
             <Route path="activities/:id" element={<ActivityDetailPage />} />
             <Route path="plan" element={<TrainingPlanPage />} />
             <Route path="sync" element={<SyncSettingsPage />} />

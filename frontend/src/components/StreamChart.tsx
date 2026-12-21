@@ -5,6 +5,7 @@ import { formatDuration, formatPace } from "../lib/format";
 
 interface StreamChartProps {
   stream: ActivityStream | null | undefined;
+  avgPace?: number | null;
 }
 
 function finiteValues(values: Array<number | null | undefined> | undefined): number[] {
@@ -12,62 +13,61 @@ function finiteValues(values: Array<number | null | undefined> | undefined): num
   return values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
 }
 
-function pathFrom(
-  values: Array<number | null | undefined>,
-  width: number,
-  height: number,
-  padY: number,
-  invert = false,
-): { d: string; min: number; max: number } {
-  const finite = finiteValues(values);
-  if (finite.length === 0) return { d: "", min: 0, max: 1 };
-  const min = Math.min(...finite);
-  const max = Math.max(...finite);
-  const range = max - min || 1;
-  const usable = height - padY * 2;
-  const step = values.length > 1 ? width / (values.length - 1) : width;
-
-  let d = "";
-  values.forEach((raw, i) => {
-    if (raw == null || !Number.isFinite(raw)) return;
-    const x = i * step;
-    const norm = (raw - min) / range;
-    const y = invert
-      ? padY + norm * usable
-      : padY + (1 - norm) * usable;
-    d += d ? ` L ${x.toFixed(2)} ${y.toFixed(2)}` : `M ${x.toFixed(2)} ${y.toFixed(2)}`;
-  });
-  return { d, min, max };
-}
-
-export function StreamChart({ stream }: StreamChartProps) {
+export function StreamChart({ stream, avgPace }: StreamChartProps) {
   const width = 960;
-  const height = 220;
-  const padY = 16;
+  const height = 240;
+  const padY = 20;
   const [index, setIndex] = useState<number | null>(null);
 
   const series = stream?.series;
   const pace = useMemo(() => series?.pace ?? [], [series?.pace]);
   const hr = useMemo(() => series?.hr ?? [], [series?.hr]);
-  const altitude = useMemo(() => series?.altitude ?? [], [series?.altitude]);
-  const n = Math.max(pace.length, hr.length, altitude.length);
+  const n = Math.max(pace.length, hr.length);
+
+  const avg =
+    avgPace ??
+    (() => {
+      const vals = finiteValues(pace);
+      return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
+    })();
 
   const charts = useMemo(() => {
-    return {
-      pace: pathFrom(pace, width, height, padY, true),
-      hr: pathFrom(hr, width, height, padY, false),
-      elev: pathFrom(altitude, width, height, padY, false),
-    };
-  }, [pace, hr, altitude]);
+    const paceVals = finiteValues(pace);
+    const hrVals = finiteValues(hr);
+    const paceMaxDev = Math.max(
+      1,
+      ...paceVals.map((v) => Math.abs(v - (avg ?? v))),
+    );
+    const hrMin = Math.min(...hrVals, 90);
+    const hrMax = Math.max(...hrVals, 190);
+    const hrRange = hrMax - hrMin || 1;
+    const step = n > 1 ? width / (n - 1) : width;
+
+    let paceD = "";
+    pace.forEach((raw, i) => {
+      if (raw == null || !Number.isFinite(raw) || avg == null) return;
+      const x = i * step;
+      const mid = height / 2;
+      const y = mid - ((avg - raw) / paceMaxDev) * (mid - padY);
+      paceD += paceD ? ` L ${x.toFixed(2)} ${y.toFixed(2)}` : `M ${x.toFixed(2)} ${y.toFixed(2)}`;
+    });
+
+    let hrD = "";
+    hr.forEach((raw, i) => {
+      if (raw == null || !Number.isFinite(raw)) return;
+      const x = i * step;
+      const y = padY + (1 - (raw - hrMin) / hrRange) * (height - padY * 2);
+      hrD += hrD ? ` L ${x.toFixed(2)} ${y.toFixed(2)}` : `M ${x.toFixed(2)} ${y.toFixed(2)}`;
+    });
+
+    return { paceD, hrD, hrMin, hrMax, paceMaxDev };
+  }, [pace, hr, avg, n]);
 
   if (!stream?.series || n === 0) {
     return <p className="muted">No stream data for this activity.</p>;
   }
 
   const x = index == null || n <= 1 ? null : (index / (n - 1)) * width;
-  const paceValue = index != null ? pace[index] : null;
-  const hrValue = index != null ? hr[index] : null;
-  const elevValue = index != null ? altitude[index] : null;
 
   function setFromClientX(clientX: number, rect: DOMRect) {
     if (n <= 1) return;
@@ -75,13 +75,20 @@ export function StreamChart({ stream }: StreamChartProps) {
     setIndex(Math.round(ratio * (n - 1)));
   }
 
+  const zones = [
+    { y0: 0.15, y1: 0.35, fill: "var(--zone-2)" },
+    { y0: 0.35, y1: 0.55, fill: "var(--zone-3)" },
+    { y0: 0.55, y1: 0.75, fill: "var(--zone-4)" },
+    { y0: 0.75, y1: 0.95, fill: "var(--zone-5)" },
+  ];
+
   return (
     <div className="stack">
       <svg
         className="chart"
         viewBox={`0 0 ${width} ${height}`}
         role="img"
-        aria-label="Pace, heart rate, and elevation streams"
+        aria-label="Diverging pace around average with heart-rate overlay"
         tabIndex={0}
         onKeyDown={(e) => {
           if (n <= 1) return;
@@ -96,40 +103,43 @@ export function StreamChart({ stream }: StreamChartProps) {
         }}
         onMouseMove={(e) => setFromClientX(e.clientX, e.currentTarget.getBoundingClientRect())}
         onMouseLeave={() => setIndex(null)}
-        onClick={(e) => setFromClientX(e.clientX, e.currentTarget.getBoundingClientRect())}
       >
-        {[0.25, 0.5, 0.75].map((g) => (
-          <line
-            key={g}
-            className="chart-grid"
-            x1={0}
-            x2={width}
-            y1={padY + g * (height - padY * 2)}
-            y2={padY + g * (height - padY * 2)}
+        {zones.map((z) => (
+          <rect
+            key={z.y0}
+            x={0}
+            y={padY + z.y0 * (height - padY * 2)}
+            width={width}
+            height={(z.y1 - z.y0) * (height - padY * 2)}
+            fill={z.fill}
           />
         ))}
-        {charts.elev.d ? <path className="chart-line-elev" d={`${charts.elev.d} L ${width} ${height - padY} L 0 ${height - padY} Z`} /> : null}
-        {charts.pace.d ? <path className="chart-line-pace" d={charts.pace.d} /> : null}
-        {charts.hr.d ? <path className="chart-line-hr" d={charts.hr.d} /> : null}
-        {x != null ? (
-          <line className="chart-crosshair" x1={x} x2={x} y1={0} y2={height} />
+        <line
+          x1={0}
+          x2={width}
+          y1={height / 2}
+          y2={height / 2}
+          stroke="color-mix(in srgb, currentColor 35%, transparent)"
+          strokeDasharray="4 4"
+        />
+        {charts.paceD ? (
+          <path d={charts.paceD} fill="none" stroke="var(--mark-run)" strokeWidth={2} />
         ) : null}
+        {charts.hrD ? (
+          <path d={charts.hrD} fill="none" stroke="var(--mark-cycle)" strokeWidth={1.75} />
+        ) : null}
+        {x != null ? <line className="chart-crosshair" x1={x} x2={x} y1={0} y2={height} /> : null}
       </svg>
       <div className="row-between">
         <p className="muted metric">
-          <span style={{ color: "var(--mark-run)" }}>Pace</span>
-          {" · "}
-          <span style={{ color: "var(--mark-cycle)" }}>HR</span>
-          {" · "}
-          <span style={{ color: "var(--mark-strength)" }}>Elevation</span>
+          Faster above average in orange-red · HR over Z2–Z5 bands
         </p>
         <p className="metric muted" aria-live="polite">
           {index == null
-            ? "Hover or use arrow keys"
+            ? `Avg pace ${formatPace(avg)}`
             : [
-                paceValue != null ? formatPace(paceValue) : null,
-                hrValue != null ? `${Math.round(hrValue)} bpm` : null,
-                elevValue != null ? `${elevValue.toFixed(0)} m` : null,
+                pace[index] != null ? formatPace(pace[index]) : null,
+                hr[index] != null ? `${Math.round(hr[index] as number)} bpm` : null,
                 `t=${formatDuration(index)}`,
               ]
                 .filter(Boolean)

@@ -13,8 +13,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   if (!loading && user) {
-    const redirectTo =
-      (location.state as { from?: string } | null)?.from ?? "/";
+    const redirectTo = (location.state as { from?: string } | null)?.from ?? "/";
     return <Navigate to={redirectTo} replace />;
   }
 
@@ -37,7 +36,7 @@ export function LoginPage() {
     <div className="login-shell">
       <form className="login-panel" onSubmit={onSubmit} aria-labelledby="login-title">
         <div>
-          <h1 id="login-title" className="app-brand">
+          <h1 id="login-title" className="app-brand" style={{ color: "var(--text)" }}>
             Cadence
           </h1>
           <p className="muted" style={{ marginTop: "0.35rem" }}>

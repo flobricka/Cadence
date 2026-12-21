@@ -1,35 +1,47 @@
+import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 
-import { useAuth } from "../auth/AuthContext";
+import { formatLastSyncLabel, readLastSync } from "../lib/syncMeta";
 import { NAV_ITEMS } from "./nav";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function AppShell() {
-  const { user } = useAuth();
+  const [syncLabel, setSyncLabel] = useState("Never synced");
+
+  useEffect(() => {
+    const refresh = () => setSyncLabel(formatLastSyncLabel(readLastSync()));
+    refresh();
+    window.addEventListener("cadence:sync", refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener("cadence:sync", refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, []);
 
   return (
     <div className="app-shell">
       <aside className="app-rail" aria-label="Primary">
-        <div>
-          <div className="app-brand">Cadence</div>
-          <p className="muted" style={{ marginTop: "0.25rem" }}>
-            {user?.display_name ?? user?.username}
-          </p>
-        </div>
+        <div className="app-brand">Cadence</div>
         <nav className="app-nav" aria-label="Main">
           {NAV_ITEMS.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end}>
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              data-nav={item.navKey}
+            >
               {item.label}
             </NavLink>
           ))}
         </nav>
-        <div style={{ marginTop: "auto" }}>
-          <p className="muted" style={{ fontSize: "0.8125rem" }}>
-            Operate mode
-          </p>
+        <div className="rail-footer">
+          <p className="muted metric">{syncLabel}</p>
+          <ThemeToggle />
         </div>
       </aside>
 
-      <main className="app-main">
+      <main className="app-main" id="main">
         <div className="app-canvas">
           <Outlet />
         </div>
@@ -37,8 +49,13 @@ export function AppShell() {
 
       <nav className="mobile-tabs" aria-label="Mobile">
         {NAV_ITEMS.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.end}>
-            {item.label.split(/[&]/)[0]?.trim()}
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            data-nav={item.navKey}
+          >
+            {item.shortLabel}
           </NavLink>
         ))}
       </nav>

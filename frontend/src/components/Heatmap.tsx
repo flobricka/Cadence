@@ -24,7 +24,7 @@ export function Heatmap({ year, days }: HeatmapProps) {
     const byDay = new Map(days.map((d) => [d.day, d]));
     const maxDistance = Math.max(0, ...days.map((d) => d.distance_m));
     const jan1 = new Date(Date.UTC(year, 0, 1));
-    const startOffset = (jan1.getUTCDay() + 6) % 7; // Monday-first
+    const startOffset = (jan1.getUTCDay() + 6) % 7;
     const isLeap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
     const yearDays = isLeap ? 366 : 365;
     const totalCells = startOffset + yearDays;
