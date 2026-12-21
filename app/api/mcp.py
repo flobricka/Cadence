@@ -7,6 +7,7 @@ Gated by MCP_ENABLED (404 when false) AND a valid scoped Bearer token.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Header, Request, Response, status
@@ -18,6 +19,8 @@ from app.schemas.mcp import JsonRpcError, JsonRpcResponse
 from app.services import mcp_tokens as mcp_token_service
 from app.services import mcp_tools
 from app.services.mcp_tokens import McpAuthError, McpScopeError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["mcp"])
 
@@ -220,11 +223,13 @@ async def _dispatch_one(
             error=JsonRpcError(code=METHOD_NOT_FOUND, message=str(exc)),
         ).model_dump(exclude_none=True)
     except Exception as exc:  # noqa: BLE001 — map unexpected errors to JSON-RPC
+        # Log server-side only — never leak exception details to MCP clients.
+        logger.exception("MCP internal error for method=%s: %s", method, exc)
         if is_notification:
             return None
         return JsonRpcResponse(
             id=req_id,
-            error=JsonRpcError(code=INTERNAL_ERROR, message="Internal error", data=str(exc)),
+            error=JsonRpcError(code=INTERNAL_ERROR, message="Internal error"),
         ).model_dump(exclude_none=True)
 
     if is_notification:

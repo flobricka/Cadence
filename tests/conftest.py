@@ -33,9 +33,24 @@ from app.db import Base  # noqa: E402
 from app.deps import get_db_session  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.models import *  # noqa: E402, F401, F403
+from app.security.rate_limit import (  # noqa: E402
+    login_rate_limiter,
+    passkey_login_rate_limiter,
+)
 from app.services.auth import create_or_rotate_owner  # noqa: E402
 
 get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_auth_rate_limiters() -> None:
+    """Keep auth rate limiters from interfering across tests."""
+    login_rate_limiter.configure(max_requests=10, window_seconds=60.0)
+    passkey_login_rate_limiter.configure(max_requests=10, window_seconds=60.0)
+    yield
+    login_rate_limiter.configure(max_requests=10, window_seconds=60.0)
+    passkey_login_rate_limiter.configure(max_requests=10, window_seconds=60.0)
+
 
 
 @pytest.fixture(scope="session")

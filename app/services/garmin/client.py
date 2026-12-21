@@ -360,19 +360,74 @@ class GarminPersonalClient:
             return None
 
 
-def extract_fit_bytes(payload: bytes) -> bytes:
-    """Unwrap a Garmin ZIP archive to the first `.fit` member, or return raw bytes."""
-    if payload[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(payload)) as zf:
-            names = [
-                name
-                for name in zf.namelist()
-                if name.lower().endswith(".fit") and not name.endswith("/")
-            ]
-            if not names:
-                # Fall back to first non-directory member
-                names = [name for name in zf.namelist() if not name.endswith("/")]
-            if not names:
-                raise GarminApiError("Downloaded ZIP contained no FIT file")
-            return zf.read(names[0])
-    return payload
+# Cap decompressed FIT extraction to mitigate zip bombs (aligned with upload floor).
+MAX_FIT_EXTRACT_BYTES = 25 * 1024 * 1024
+
+
+def extract_fit_bytes(
+    payload: bytes,
+    *,
+    max_bytes: int = MAX_FIT_EXTRACT_BYTES,
+) -> bytes:
+    """Unwrap a Garmin ZIP archive to the first `.fit` member, or return raw bytes.
+
+    Enforces a strict decompressed size cap per entry and across the archive to
+    prevent zip-bomb expansion into memory.
+    """
+    if len(payload) > max_bytes:
+        raise GarminApiError(
+            f"FIT payload exceeds maximum size of {max_bytes} bytes",
+            status_code=413,
+        )
+
+    if payload[:2] != b"PK":
+        return payload
+
+    with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+        names = [
+            name
+            for name in zf.namelist()
+            if name.lower().endswith(".fit") and not name.endswith("/")
+        ]
+        if not names:
+            # Fall back to first non-directory member
+            names = [name for name in zf.namelist() if not name.endswith("/")]
+        if not names:
+            raise GarminApiError("Downloaded ZIP contained no FIT file")
+
+        total_declared = 0
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            # ZipInfo.file_size is the uncompressed size declared in the central directory.
+            if info.file_size > max_bytes:
+                raise GarminApiError(
+                    f"ZIP entry {info.filename!r} exceeds maximum decompressed size "
+                    f"of {max_bytes} bytes",
+                    status_code=413,
+                )
+            total_declared += info.file_size
+            if total_declared > max_bytes:
+                raise GarminApiError(
+                    f"ZIP archive exceeds maximum decompressed size of {max_bytes} bytes",
+                    status_code=413,
+                )
+
+        target = names[0]
+        # Stream the chosen member and abort if the declared size was a lie.
+        chunks: list[bytes] = []
+        read_total = 0
+        with zf.open(target, "r") as member:
+            while True:
+                chunk = member.read(64 * 1024)
+                if not chunk:
+                    break
+                read_total += len(chunk)
+                if read_total > max_bytes:
+                    raise GarminApiError(
+                        f"ZIP entry {target!r} exceeds maximum decompressed size "
+                        f"of {max_bytes} bytes",
+                        status_code=413,
+                    )
+                chunks.append(chunk)
+        return b"".join(chunks)
