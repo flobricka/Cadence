@@ -1,6 +1,6 @@
 # TLS reverse proxy for Cadence on an OVH VPS.
+# Serves the compiled SPA from /srv and proxies /api/* to FastAPI.
 # Replace the site address via CADENCE_DOMAIN (compose) or edit directly.
-# In docker-compose, upstream is the `app` service on the internal network.
 
 {$CADENCE_DOMAIN:localhost} {
 	encode gzip
@@ -13,6 +13,13 @@
 		-Server
 	}
 
-	# Compose service name; for host-network / bare-metal use 127.0.0.1:8000
-	reverse_proxy app:8000
+	handle /api/* {
+		reverse_proxy app:8000
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
 }

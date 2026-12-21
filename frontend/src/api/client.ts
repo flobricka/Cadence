@@ -1,0 +1,148 @@
+import type {
+  ActivityDetail,
+  ActivityList,
+  ApiErrorBody,
+  Heatmap,
+  ImportResult,
+  PRReport,
+  TrainingPlan,
+  TrainingPlanList,
+  User,
+} from "./types";
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+function detailMessage(body: ApiErrorBody | null, fallback: string): string {
+  if (!body?.detail) return fallback;
+  if (typeof body.detail === "string") return body.detail;
+  if (Array.isArray(body.detail) && body.detail[0]?.msg) return String(body.detail[0].msg);
+  return fallback;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const response = await fetch(path, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await response.text();
+  let payload: unknown = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text) as unknown;
+    } catch {
+      payload = text;
+    }
+  }
+
+  if (!response.ok) {
+    const message = detailMessage(
+      (payload && typeof payload === "object" ? (payload as ApiErrorBody) : null),
+      response.statusText || "Request failed",
+    );
+    throw new ApiError(response.status, message);
+  }
+
+  return payload as T;
+}
+
+export const api = {
+  me(): Promise<User> {
+    return request<User>("/api/v1/auth/me");
+  },
+
+  login(username: string, password: string): Promise<User> {
+    return request<User>("/api/v1/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    });
+  },
+
+  logout(): Promise<{ detail: string }> {
+    return request("/api/v1/auth/logout", { method: "POST" });
+  },
+
+  listActivities(params: {
+    page?: number;
+    page_size?: number;
+    sport?: string;
+    date_from?: string;
+    date_to?: string;
+  } = {}): Promise<ActivityList> {
+    const query = new URLSearchParams();
+    if (params.page) query.set("page", String(params.page));
+    if (params.page_size) query.set("page_size", String(params.page_size));
+    if (params.sport) query.set("sport", params.sport);
+    if (params.date_from) query.set("date_from", params.date_from);
+    if (params.date_to) query.set("date_to", params.date_to);
+    const suffix = query.toString() ? `?${query}` : "";
+    return request<ActivityList>(`/api/v1/activities${suffix}`);
+  },
+
+  getActivity(id: number): Promise<ActivityDetail> {
+    return request<ActivityDetail>(`/api/v1/activities/${id}`);
+  },
+
+  getPRs(): Promise<PRReport> {
+    return request<PRReport>("/api/v1/prs");
+  },
+
+  getHeatmap(year: number): Promise<Heatmap> {
+    return request<Heatmap>(`/api/v1/analytics/heatmap?year=${year}`);
+  },
+
+  listTrainingPlans(status?: string): Promise<TrainingPlanList> {
+    const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
+    return request<TrainingPlanList>(`/api/v1/training-plans${suffix}`);
+  },
+
+  getTrainingPlan(id: number): Promise<TrainingPlan> {
+    return request<TrainingPlan>(`/api/v1/training-plans/${id}`);
+  },
+
+  importCsv(file: File): Promise<ImportResult> {
+    const body = new FormData();
+    body.append("file", file);
+    return request<ImportResult>("/api/v1/imports/csv", { method: "POST", body });
+  },
+
+  importFit(file: File, garminActivityId?: string): Promise<ImportResult> {
+    const body = new FormData();
+    body.append("file", file);
+    if (garminActivityId) body.append("garmin_activity_id", garminActivityId);
+    return request<ImportResult>("/api/v1/imports/fit", { method: "POST", body });
+  },
+
+  async exportJson(): Promise<Blob> {
+    const response = await fetch("/api/v1/export/json", { credentials: "include" });
+    if (!response.ok) {
+      let message = response.statusText || "Export failed";
+      try {
+        const body = (await response.json()) as ApiErrorBody;
+        message = detailMessage(body, message);
+      } catch {
+        /* ignore */
+      }
+      throw new ApiError(response.status, message);
+    }
+    return response.blob();
+  },
+};
