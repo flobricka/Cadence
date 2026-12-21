@@ -2,33 +2,26 @@
 
 Lean self-hosted personal running & training web app, designed for a single-user OVH VPS.
 
-**PR 1 (`feat/backend-core`)** delivers the production backend foundation: FastAPI + Postgres 18, Argon2id session auth, Fernet encryption-at-rest, CSV/`.fit` ingestion with dedup upsert, PR engine, annual heatmap, and JSON export.
-
-Frontend (PR 2) and live Garmin Personal API sync (PR 3) are intentionally out of scope here.
+**PR 2 (`feat/frontend-ui`)** adds the TypeScript SPA implementing Frame’s Operate visual system, wired to PR 1’s FastAPI surface, plus training-plan read endpoints and Caddy SPA serving.
 
 ## Architecture
 
 ```
-Internet → Caddy (TLS :443) → 127.0.0.1:8000 FastAPI
-                              127.0.0.1:5432 Postgres 18
-                              daily pg_dump → ./backups/
+Internet → Caddy (TLS :443)
+             ├─ /*          → static SPA (/srv)
+             └─ /api/*      → 127.0.0.1:8000 FastAPI
+           Postgres 18 on 127.0.0.1:5432
+           daily pg_dump → ./backups/
 ```
 
 | Layer | Stack |
 | --- | --- |
+| UI | Vite + React + TypeScript, Inter, light/dark semantic tokens |
 | API | Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic |
 | Auth | Argon2id password + server-backed `HttpOnly` session cookies |
 | Secrets at rest | Fernet (`integration_credentials.ciphertext`) |
 | Ingest | Garmin Connect Activities CSV + `.fit` via `fitdecode` |
-| Deploy | Multi-stage non-root Docker, compose bound to loopback, Caddy |
-
-### Dedup upsert
-
-Activities match on `garmin_activity_id` when present, else `(start_time, distance_m)` within tight tolerance. Uploading a `.fit` after a CSV summary **upgrades the same row** (attaches streams / richer metrics) instead of duplicating.
-
-### Core schema
-
-`users`, `sessions`, `activities`, `activity_streams` (JSONB splits + series), `personal_records`, `training_plans`, `training_plan_sessions`, `daily_health`, `integration_credentials`.
+| Deploy | Multi-stage non-root Docker (Node + Python + Caddy), loopback binds |
 
 ### API surface (`/api/v1`)
 
@@ -41,16 +34,20 @@ Activities match on `garmin_activity_id` when present, else `(start_time, distan
 | GET | `/activities`, `/activities/{id}` | session |
 | GET | `/prs` | session |
 | GET | `/analytics/heatmap?year=YYYY` | session |
+| GET | `/training-plans`, `/training-plans/{id}` | session |
 | GET | `/export/json` | session |
+
+### SPA views
+
+1. **Dashboard** — KPI strip, monthly/weekly trends, year heatmap, recent activities  
+2. **KPIs & PRs** — 5K / 10K / HM vs 2027 targets, longest run, biggest climb  
+3. **Activity detail** — summary, GPS track, pace/HR/elevation streams, splits  
+4. **Training plan** — active rebuild table + collapsible blocks  
+5. **Sync & Settings** — CSV/FIT upload, JSON export, theme toggle, sign-out  
 
 ## Local development
 
-### Prerequisites
-
-- Python 3.12+
-- Postgres 18 (local or via compose)
-
-### Setup
+### Backend
 
 ```bash
 python -m venv .venv
@@ -61,37 +58,48 @@ cp .env.example .env
 # Set SECRET_KEY and generate FERNET_KEY:
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 
-# Start Postgres (example)
 docker compose up -d db
-
 alembic upgrade head
 cadence bootstrap-owner --username florian
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-### Tests / lint
+### Frontend
 
 ```bash
+cd frontend
+npm ci
+npm run dev   # proxies /api → http://127.0.0.1:8000
+```
+
+### Checks
+
+```bash
+# Backend
 ruff check app tests
 mypy app
 pytest -q
-```
 
-CI (`.github/workflows/ci.yml`) runs the same checks against a Postgres 18 service container.
+# Frontend
+cd frontend
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
 
 ## OVH deployment overview
 
-1. Point DNS at the VPS; set `CADENCE_DOMAIN` / edit `Caddyfile`.
+1. Point DNS at the VPS; set `CADENCE_DOMAIN` in `.env`.
 2. Copy `.env.example` → `.env` with strong `SECRET_KEY`, `FERNET_KEY`, and `POSTGRES_PASSWORD`. Set `COOKIE_SECURE=true`.
-3. `docker compose up -d` — app & Postgres listen on `127.0.0.1` only; Caddy publishes 80/443.
-4. `docker compose exec app cadence bootstrap-owner --username <you>`
-5. `docker compose exec app alembic upgrade head`
-6. Backups land in `./backups/` via `scripts/backup_pg.sh` (retention from `BACKUP_RETENTION_DAYS`).
+3. `docker compose up -d --build` — builds SPA into the Caddy image; app & Postgres listen on `127.0.0.1` only.
+4. `docker compose exec app alembic upgrade head`
+5. `docker compose exec app cadence bootstrap-owner --username <you>`
+6. Backups land in `./backups/` via `scripts/backup_pg.sh`.
 
 ## Explicitly deferred
 
 - WebAuthn Passkeys
 - `ai_proposals` / AI coaching
 - Read-only MCP server
-- Frontend SPA (PR 2)
 - Garmin Personal API HTTP sync (PR 3)

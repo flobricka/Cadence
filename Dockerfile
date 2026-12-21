@@ -1,9 +1,33 @@
 # syntax=docker/dockerfile:1.7
-# Multi-stage, non-root Cadence API image.
-# Base digests pinned for reproducible OVH builds.
+# Multi-stage Cadence image set:
+# - frontend: digest-pinned Node builds the SPA
+# - caddy: serves SPA + reverse-proxies /api/* to FastAPI
+# - builder/runtime: Python FastAPI API (non-root)
 
+ARG NODE_IMAGE=node:22-slim@sha256:3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6
 ARG PYTHON_IMAGE=python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+ARG CADDY_IMAGE=caddy:2.9-alpine@sha256:cf1bd22f2415bc99b785ece1df2c49d32985ac4ac42d84df335be17350593693
 
+# ---------------------------------------------------------------------------
+# Frontend SPA build
+# ---------------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS frontend
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Caddy: static SPA + /api reverse proxy
+# ---------------------------------------------------------------------------
+FROM ${CADDY_IMAGE} AS caddy
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY --from=frontend /frontend/dist /srv
+
+# ---------------------------------------------------------------------------
+# Python builder
+# ---------------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS builder
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -19,6 +43,9 @@ RUN python -m venv /opt/venv \
     && /opt/venv/bin/pip install --upgrade pip \
     && /opt/venv/bin/pip install .
 
+# ---------------------------------------------------------------------------
+# FastAPI runtime
+# ---------------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

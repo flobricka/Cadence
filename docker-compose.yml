@@ -23,6 +23,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: runtime
     container_name: cadence-app
     restart: unless-stopped
     env_file:
@@ -42,16 +43,20 @@ services:
       retries: 5
 
   caddy:
-    image: caddy:2.9-alpine@sha256:cf1bd22f2415bc99b785ece1df2c49d32985ac4ac42d84df335be17350593693
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: caddy
     container_name: cadence-caddy
     restart: unless-stopped
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    environment:
+      CADENCE_DOMAIN: ${CADENCE_DOMAIN:-localhost}
     depends_on:
       - app
 

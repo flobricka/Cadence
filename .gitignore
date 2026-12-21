@@ -22,3 +22,11 @@ backups/*
 *.key
 .idea/
 .vscode/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/.vite/
+*.tsbuildinfo
+
