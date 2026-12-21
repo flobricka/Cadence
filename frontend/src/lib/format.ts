@@ -34,10 +34,7 @@ export function formatGapSeconds(seconds: number | null | undefined): string {
 export function formatPaceGap(secondsPerKm: number | null | undefined): string {
   if (secondsPerKm == null || Number.isNaN(secondsPerKm)) return "—";
   const sign = secondsPerKm > 0 ? "+" : secondsPerKm < 0 ? "−" : "";
-  const abs = Math.abs(secondsPerKm);
-  const whole = Math.floor(abs);
-  const frac = Math.round((abs - whole) * 10);
-  return `${sign}${whole}.${frac} s/km`;
+  return `${sign}${Math.abs(secondsPerKm).toFixed(1)} s/km`;
 }
 
 export function formatDateTime(value: string | null | undefined): string {
@@ -65,6 +62,7 @@ export function formatDate(value: string | null | undefined): string {
 }
 
 export function dayName(dayOfWeek: number | null | undefined): string {
+  // Stored as 1=Mon … 7=Sun (ISO). Ascending sort still reads Mon→Sun.
   if (dayOfWeek == null || dayOfWeek < 1 || dayOfWeek > 7) return "—";
   return DAY_NAMES[dayOfWeek - 1] ?? "—";
 }

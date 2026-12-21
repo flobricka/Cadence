@@ -38,6 +38,8 @@ export function ThemeToggle({ variant = "rail" }: { variant?: "rail" | "segmente
     );
   }
 
+  const label = mode === "dark" ? "Use light mode" : "Use dark mode";
+
   return (
     <button
       type="button"
@@ -49,9 +51,10 @@ export function ThemeToggle({ variant = "rail" }: { variant?: "rail" | "segmente
         width: "100%",
       }}
       onClick={() => setMode((prev) => toggleTheme(prev))}
-      aria-label={mode === "dark" ? "Use light mode" : "Use dark mode"}
+      aria-label={label}
+      aria-pressed={mode === "dark"}
     >
-      {mode === "dark" ? "Use light mode" : "Use dark mode"}
+      {label}
     </button>
   );
 }

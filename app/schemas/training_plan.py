@@ -1,8 +1,11 @@
 """Training plan schemas."""
 
 from datetime import date, datetime
+from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+
+from app.services.training_plan_order import sort_sessions
 
 
 class TrainingPlanSessionOut(BaseModel):
@@ -32,6 +35,13 @@ class TrainingPlanOut(BaseModel):
     sessions: list[TrainingPlanSessionOut] = []
 
     model_config = {"from_attributes": True}
+
+    @field_validator("sessions", mode="before")
+    @classmethod
+    def order_sessions_mon_to_sun(cls, value: Any) -> Any:
+        if value is None:
+            return []
+        return sort_sessions(list(value))
 
 
 class TrainingPlanListOut(BaseModel):

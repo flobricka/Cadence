@@ -12,6 +12,7 @@ import type {
   AiProposalGenerateResult,
   AiProposalList,
   ApiErrorBody,
+  DashboardArchive,
   GarminKeyStored,
   GarminStatus,
   GarminSyncResult,
@@ -126,6 +127,19 @@ export const api = {
 
   getHeatmap(year: number): Promise<Heatmap> {
     return request<Heatmap>(`/api/v1/analytics/heatmap?year=${year}`);
+  },
+
+  getDashboardArchive(params: {
+    year_from?: number;
+    year_to?: number;
+    sport?: string;
+  } = {}): Promise<DashboardArchive> {
+    const query = new URLSearchParams();
+    if (params.year_from != null) query.set("year_from", String(params.year_from));
+    if (params.year_to != null) query.set("year_to", String(params.year_to));
+    if (params.sport) query.set("sport", params.sport);
+    const suffix = query.toString() ? `?${query}` : "";
+    return request<DashboardArchive>(`/api/v1/dashboard/archive${suffix}`);
   },
 
   listTrainingPlans(status?: string): Promise<TrainingPlanList> {

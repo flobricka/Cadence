@@ -47,6 +47,7 @@ async def test_protected_routes_require_session(client: AsyncClient) -> None:
         "/api/v1/activities",
         "/api/v1/prs",
         "/api/v1/analytics/heatmap?year=2024",
+        "/api/v1/dashboard/archive",
         "/api/v1/export/json",
     ):
         response = await client.get(path)

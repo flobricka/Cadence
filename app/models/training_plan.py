@@ -40,7 +40,12 @@ class TrainingPlan(Base):
         "TrainingPlanSession",
         back_populates="plan",
         cascade="all, delete-orphan",
-        order_by="TrainingPlanSession.week_number",
+        # Mon→Sun within each week; API also re-sorts for nulls-last safety.
+        order_by=(
+            "TrainingPlanSession.week_number, "
+            "TrainingPlanSession.day_of_week, "
+            "TrainingPlanSession.id"
+        ),
     )
 
 

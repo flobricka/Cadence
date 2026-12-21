@@ -700,10 +700,18 @@ table.data tr:last-child td {
 
 .track-lane {
   display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr) 7.5rem;
+  grid-template-columns: 3.5rem minmax(0, 1fr) minmax(8.5rem, max-content);
   gap: var(--space-3);
   align-items: center;
   padding: 0.55rem 0;
+}
+
+.track-lane-meta {
+  text-align: right;
+}
+
+.track-lane-gap {
+  white-space: nowrap;
 }
 
 .track-rail {

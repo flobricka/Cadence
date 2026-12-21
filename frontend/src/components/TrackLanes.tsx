@@ -36,16 +36,16 @@ export function TrackLanes({ efforts }: TrackLanesProps) {
               <span className="runner" style={{ left: `${pct * 100}%` }} />
               <span className="finish" aria-hidden="true" />
             </div>
-            <div style={{ textAlign: "right" }}>
+            <div className="track-lane-meta">
               <div className="metric" style={{ fontWeight: 600 }}>
                 {TARGET_LABELS[effort.label] ?? "Target"}
               </div>
-              <div className="metric" style={{ fontSize: "0.8125rem", opacity: 0.85 }}>
+              <div className="metric track-lane-gap" style={{ fontSize: "0.8125rem", opacity: 0.85 }}>
                 {effort.target_time_s != null
                   ? formatPace(effort.target_time_s / ((effort.distance_m ?? 5000) / 1000))
                   : "—"}
               </div>
-              <div className="metric" style={{ fontSize: "0.8125rem", opacity: 0.85 }}>
+              <div className="metric track-lane-gap" style={{ fontSize: "0.8125rem", opacity: 0.85 }}>
                 {effort.best_time_s != null
                   ? `${formatDuration(effort.best_time_s)} · ${formatPaceGap(effort.pace_gap_s_per_km)}`
                   : "No record yet"}

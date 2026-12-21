@@ -93,6 +93,30 @@ export interface Heatmap {
   total_activities: number;
 }
 
+export interface RidgelineYear {
+  year: number;
+  months: number[];
+}
+
+export interface MonthlySportKm {
+  year: number;
+  month: number;
+  label: string;
+  running: number;
+  cycling: number;
+  other: number;
+}
+
+export interface DashboardArchive {
+  total_distance_m: number;
+  total_activities: number;
+  first_year: number | null;
+  year_from: number;
+  year_to: number;
+  ridgeline: RidgelineYear[];
+  monthly_by_sport: MonthlySportKm[];
+}
+
 export interface ImportResult {
   created: number;
   updated: number;
