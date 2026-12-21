@@ -2,6 +2,9 @@ import type {
   ActivityDetail,
   ActivityList,
   ApiErrorBody,
+  GarminKeyStored,
+  GarminStatus,
+  GarminSyncResult,
   Heatmap,
   ImportResult,
   PRReport,
@@ -144,5 +147,33 @@ export const api = {
       throw new ApiError(response.status, message);
     }
     return response.blob();
+  },
+
+  garminStatus(): Promise<GarminStatus> {
+    return request<GarminStatus>("/api/v1/integrations/garmin/status");
+  },
+
+  storeGarminKey(apiKey: string, keyExpiresAt?: string | null): Promise<GarminKeyStored> {
+    return request<GarminKeyStored>("/api/v1/integrations/garmin/key", {
+      method: "POST",
+      body: JSON.stringify({
+        api_key: apiKey,
+        key_expires_at: keyExpiresAt || null,
+        validate_token: true,
+      }),
+    });
+  },
+
+  deleteGarminKey(): Promise<GarminKeyStored> {
+    return request<GarminKeyStored>("/api/v1/integrations/garmin/key", {
+      method: "DELETE",
+    });
+  },
+
+  syncGarmin(days?: number): Promise<GarminSyncResult> {
+    return request<GarminSyncResult>("/api/v1/integrations/garmin/sync", {
+      method: "POST",
+      body: JSON.stringify(days != null ? { days } : {}),
+    });
   },
 };

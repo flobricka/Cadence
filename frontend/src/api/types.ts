@@ -132,6 +132,59 @@ export interface TrainingPlanList {
   total: number;
 }
 
+export type HealthState = "confirmed" | "pending" | "stale" | "unavailable";
+export type GarminConnection = "connected" | "disconnected";
+export type SyncRunStatus = "running" | "succeeded" | "failed" | "skipped" | "never";
+
+export interface HealthMetricStatus {
+  key: string;
+  label: string;
+  state: HealthState;
+  detail: string;
+  last_day: string | null;
+  age_days: number | null;
+}
+
+export interface SyncRun {
+  id: number;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  activities_fetched: number;
+  activities_created: number;
+  activities_upgraded: number;
+  health_days_synced: number;
+  error_summary: string | null;
+  lookback_days: number | null;
+}
+
+export interface GarminStatus {
+  connection: GarminConnection;
+  key_expires_at: string | null;
+  key_set_at: string | null;
+  token_cached: boolean;
+  token_expires_at: string | null;
+  last_sync_at: string | null;
+  last_sync_status: SyncRunStatus;
+  last_sync: SyncRun | null;
+  archive_count: number;
+  archive_distance_m: number;
+  health: HealthMetricStatus[];
+  sync_in_progress: boolean;
+}
+
+export interface GarminKeyStored {
+  detail: string;
+  connection: GarminConnection;
+  key_expires_at: string | null;
+  validated: boolean;
+}
+
+export interface GarminSyncResult {
+  run: SyncRun;
+  detail: string;
+}
+
 export interface ApiErrorBody {
   detail?: string | Array<{ msg?: string }>;
 }

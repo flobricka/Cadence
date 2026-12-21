@@ -2,7 +2,7 @@
 
 Lean self-hosted personal running & training web app, designed for a single-user OVH VPS.
 
-**PR 2 (`feat/frontend-ui`)** adds the TypeScript SPA implementing Frame’s Operate visual system, wired to PR 1’s FastAPI surface, plus training-plan read endpoints and Caddy SPA serving.
+**PR 3 (`feat/garmin-personal-api`)** adds pull-based Garmin Connect Personal API sync: Fernet-encrypted key storage, 24h bearer caching, on-demand + scheduled activity/health pulls, and live Sync & Settings wiring.
 
 ## Architecture
 
@@ -36,6 +36,10 @@ Internet → Caddy (TLS :443)
 | GET | `/analytics/heatmap?year=YYYY` | session |
 | GET | `/training-plans`, `/training-plans/{id}` | session |
 | GET | `/export/json` | session |
+| GET | `/integrations/garmin/status` | session |
+| POST | `/integrations/garmin/key` | session |
+| DELETE | `/integrations/garmin/key` | session |
+| POST | `/integrations/garmin/sync` | session |
 
 ### SPA views
 
@@ -43,7 +47,7 @@ Internet → Caddy (TLS :443)
 2. **KPIs & PRs** — 5K / 10K / HM vs 2027 targets, longest run, biggest climb  
 3. **Activity detail** — summary, GPS track, pace/HR/elevation streams, splits  
 4. **Training plan** — active rebuild table + collapsible blocks  
-5. **Sync & Settings** — CSV/FIT upload, JSON export, theme toggle, sign-out  
+5. **Sync & Settings** — Garmin Personal API connect/rotate/disconnect, Sync now, CSV/FIT upload, JSON export, theme toggle  
 
 ## Local development
 
@@ -102,4 +106,3 @@ npm run build
 - WebAuthn Passkeys
 - `ai_proposals` / AI coaching
 - Read-only MCP server
-- Garmin Personal API HTTP sync (PR 3)

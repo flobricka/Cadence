@@ -36,6 +36,7 @@ jobs:
       SECRET_KEY: ci-secret-key-not-for-production
       FERNET_KEY: "lGqesnAWTEKr4xb8Mz8Bdn5Rz_tEr_j0LVFDgGQup90="
       COOKIE_SECURE: "false"
+      GARMIN_SYNC_ENABLED: "false"
       DATABASE_URL: postgresql+asyncpg://cadence:cadence@127.0.0.1:5432/cadence_test
 
     steps:

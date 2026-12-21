@@ -17,6 +17,7 @@ os.environ.setdefault("DEBUG", "false")
 os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production")
 os.environ.setdefault("FERNET_KEY", Fernet.generate_key().decode())
 os.environ.setdefault("COOKIE_SECURE", "false")
+os.environ.setdefault("GARMIN_SYNC_ENABLED", "false")
 os.environ.setdefault(
     "DATABASE_URL",
     "postgresql+asyncpg://cadence:cadence@127.0.0.1:5432/cadence_test",

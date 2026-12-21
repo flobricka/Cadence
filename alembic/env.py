@@ -19,6 +19,7 @@ from app.models import (  # noqa: F401 — register models
     IntegrationCredential,
     PersonalRecord,
     Session,
+    SyncRun,
     TrainingPlan,
     TrainingPlanSession,
     User,

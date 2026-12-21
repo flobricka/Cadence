@@ -1,0 +1,215 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { GarminStatus } from "../api/types";
+import { AuthProvider } from "../auth/AuthContext";
+import { SyncSettingsPage } from "./SyncSettingsPage";
+
+const disconnectedStatus: GarminStatus = {
+  connection: "disconnected",
+  key_expires_at: null,
+  key_set_at: null,
+  token_cached: false,
+  token_expires_at: null,
+  last_sync_at: null,
+  last_sync_status: "never",
+  last_sync: null,
+  archive_count: 12,
+  archive_distance_m: 42000,
+  health: [
+    {
+      key: "vo2max",
+      label: "VO2max series",
+      state: "unavailable",
+      detail: "Connect a Garmin Personal API key to sync this metric.",
+      last_day: null,
+      age_days: null,
+    },
+  ],
+  sync_in_progress: false,
+};
+
+const connectedPending: GarminStatus = {
+  connection: "connected",
+  key_expires_at: "2027-03-21T00:00:00Z",
+  key_set_at: "2026-12-21T00:00:00Z",
+  token_cached: true,
+  token_expires_at: "2026-12-22T00:00:00Z",
+  last_sync_at: null,
+  last_sync_status: "never",
+  last_sync: null,
+  archive_count: 12,
+  archive_distance_m: 42000,
+  health: [
+    {
+      key: "vo2max",
+      label: "VO2max series",
+      state: "pending",
+      detail: "Waiting on the next Garmin pull for this metric.",
+      last_day: null,
+      age_days: null,
+    },
+  ],
+  sync_in_progress: false,
+};
+
+const connectedSynced: GarminStatus = {
+  connection: "connected",
+  key_expires_at: null,
+  key_set_at: "2026-12-21T00:00:00Z",
+  token_cached: true,
+  token_expires_at: null,
+  last_sync_at: "2026-12-21T13:52:00Z",
+  last_sync_status: "succeeded",
+  last_sync: {
+    id: 1,
+    status: "succeeded",
+    started_at: "2026-12-21T13:50:00Z",
+    finished_at: "2026-12-21T13:52:00Z",
+    activities_fetched: 2,
+    activities_created: 1,
+    activities_upgraded: 1,
+    health_days_synced: 3,
+    error_summary: null,
+    lookback_days: 14,
+  },
+  archive_count: 14,
+  archive_distance_m: 50000,
+  health: [
+    {
+      key: "sleep",
+      label: "Sleep summary",
+      state: "confirmed",
+      detail: "Confirmed from last successful pull.",
+      last_day: "2026-12-21",
+      age_days: 0,
+    },
+  ],
+  sync_in_progress: false,
+};
+
+const { ApiErrorMock, apiMock } = vi.hoisted(() => {
+  class ApiErrorMock extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  }
+
+  return {
+    ApiErrorMock,
+    apiMock: {
+      me: vi.fn(async () => ({
+        id: 1,
+        username: "florian",
+        display_name: "Florian",
+        created_at: "2025-01-01T00:00:00Z",
+      })),
+      login: vi.fn(),
+      logout: vi.fn(async () => ({ detail: "Logged out" })),
+      garminStatus: vi.fn(),
+      storeGarminKey: vi.fn(),
+      deleteGarminKey: vi.fn(),
+      syncGarmin: vi.fn(),
+      listActivities: vi.fn(),
+      importCsv: vi.fn(),
+      importFit: vi.fn(),
+      exportJson: vi.fn(),
+      getHeatmap: vi.fn(),
+    },
+  };
+});
+
+vi.mock("../api/client", () => ({
+  ApiError: ApiErrorMock,
+  api: apiMock,
+}));
+
+describe("SyncSettingsPage Garmin flows", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    apiMock.garminStatus.mockResolvedValue(disconnectedStatus);
+    apiMock.storeGarminKey.mockResolvedValue({
+      detail: "Garmin Personal API key stored encrypted at rest.",
+      connection: "connected",
+      key_expires_at: "2027-03-21T00:00:00Z",
+      validated: true,
+    });
+    apiMock.deleteGarminKey.mockResolvedValue({
+      detail: "Garmin Personal API key and cached bearer token wiped.",
+      connection: "disconnected",
+      key_expires_at: null,
+      validated: false,
+    });
+    apiMock.syncGarmin.mockResolvedValue({
+      detail: "Synced 2 activities (1 created, 1 upgraded); 3 health days.",
+      run: connectedSynced.last_sync,
+    });
+  });
+
+  function renderPage() {
+    return render(
+      <MemoryRouter>
+        <AuthProvider>
+          <SyncSettingsPage />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  it("connects a Personal API key without echoing it back", async () => {
+    apiMock.storeGarminKey.mockImplementation(async () => {
+      apiMock.garminStatus.mockResolvedValue(connectedPending);
+      return {
+        detail: "Garmin Personal API key stored encrypted at rest.",
+        connection: "connected" as const,
+        key_expires_at: "2027-03-21T00:00:00Z",
+        validated: true,
+      };
+    });
+
+    renderPage();
+    expect(await screen.findByText("Garmin Personal API")).toBeInTheDocument();
+
+    const keyInput = screen.getByLabelText("Garmin Personal API key");
+    await userEvent.type(keyInput, "super-secret-garmin-key");
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => {
+      expect(apiMock.storeGarminKey).toHaveBeenCalledWith(
+        "super-secret-garmin-key",
+        null,
+      );
+    });
+    expect(screen.queryByDisplayValue("super-secret-garmin-key")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Key stored encrypted/i).length).toBeGreaterThan(0);
+  });
+
+  it("runs Sync now and updates the hero timestamp from the sync result", async () => {
+    apiMock.garminStatus
+      .mockResolvedValueOnce({
+        ...connectedPending,
+        key_expires_at: null,
+        health: [],
+      } satisfies GarminStatus)
+      .mockResolvedValue(connectedSynced);
+
+    renderPage();
+    const syncButtons = await screen.findAllByRole("button", { name: "Sync now" });
+    expect(syncButtons.length).toBeGreaterThan(0);
+    await userEvent.click(syncButtons[0]!);
+
+    await waitFor(() => {
+      expect(apiMock.syncGarmin).toHaveBeenCalled();
+    });
+    expect(await screen.findByText(/Synced 2 activities/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/0, confirmed/i).length).toBeGreaterThan(0);
+  });
+});
+
