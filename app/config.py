@@ -1,10 +1,31 @@
 """Application settings loaded from environment / `.env`."""
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, field_validator
+from cryptography.fernet import Fernet
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Documented placeholders from `.env.example` — never acceptable in production.
+_PLACEHOLDER_SECRET_KEYS = frozenset(
+    {
+        "change-me-to-a-long-random-string",
+        "replace-with-strong-secret",
+        "secret",
+        "changeme",
+        "dev-secret",
+        "test-secret-key-not-for-production",
+        "ci-secret-key-not-for-production",
+    }
+)
+_PLACEHOLDER_FERNET_KEYS = frozenset(
+    {
+        "replace-with-fernet-generate-key-output",
+        "change-me",
+        "changeme",
+    }
+)
 
 
 class Settings(BaseSettings):
@@ -80,6 +101,34 @@ class Settings(BaseSettings):
         if not rp_id:
             raise ValueError("WEBAUTHN_RP_ID must be non-empty")
         return rp_id
+
+    @model_validator(mode="after")
+    def enforce_production_hardening(self) -> Self:
+        if not self.is_production:
+            return self
+
+        if not self.cookie_secure:
+            raise ValueError("COOKIE_SECURE must be true when APP_ENV=production")
+
+        secret = self.secret_key.strip()
+        if secret.lower() in _PLACEHOLDER_SECRET_KEYS or len(secret) < 32:
+            raise ValueError(
+                "SECRET_KEY must be a strong non-placeholder value when APP_ENV=production"
+            )
+
+        fernet = self.fernet_key.strip()
+        if fernet.lower() in _PLACEHOLDER_FERNET_KEYS:
+            raise ValueError(
+                "FERNET_KEY must be a non-placeholder Fernet key when APP_ENV=production"
+            )
+        try:
+            Fernet(fernet.encode("utf-8"))
+        except (ValueError, TypeError) as exc:
+            raise ValueError(
+                "FERNET_KEY must be a valid Fernet key when APP_ENV=production"
+            ) from exc
+
+        return self
 
     @property
     def is_production(self) -> bool:

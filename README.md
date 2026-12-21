@@ -127,9 +127,9 @@ npm run build
 ## OVH deployment overview
 
 1. Point DNS at the VPS; set `CADENCE_DOMAIN` in `.env`.
-2. Copy `.env.example` → `.env` with strong `SECRET_KEY`, `FERNET_KEY`, and `POSTGRES_PASSWORD`. Set `COOKIE_SECURE=true`.
+2. Copy `.env.example` → `.env` with strong `SECRET_KEY`, `FERNET_KEY`, and `POSTGRES_PASSWORD` (compose fails closed if unset). Set `COOKIE_SECURE=true` and `CADENCE_DOMAIN`. For `APP_ENV=production`, placeholder secrets and `COOKIE_SECURE=false` are rejected at startup.
 3. Leave `MCP_ENABLED=false` unless you intentionally enable the read-only MCP surface.
-4. `docker compose up -d --build` — builds SPA into the Caddy image; app & Postgres listen on `127.0.0.1` only.
+4. `docker compose up -d --build` — builds SPA into the Caddy image; app & Postgres listen on `127.0.0.1` only. Postgres 18 data volume mounts at `/var/lib/postgresql` (not `.../data`).
 5. `docker compose exec app alembic upgrade head`
 6. `docker compose exec app cadence bootstrap-owner --username <you>`
 7. Backups land in `./backups/` via `scripts/backup_pg.sh`.

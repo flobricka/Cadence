@@ -12,6 +12,11 @@ from app.schemas.webauthn import (
     PasskeyOut,
     PasskeyRegisterVerifyRequest,
 )
+from app.security.rate_limit import (
+    client_ip,
+    enforce_rate_limit,
+    passkey_login_rate_limiter,
+)
 from app.services import auth as auth_service
 from app.services import webauthn as webauthn_service
 
@@ -55,9 +60,11 @@ async def register_verify(
 
 @router.post("/login/options")
 async def login_options(
+    request: Request,
     db: DbSession,
     settings: AppSettings,
 ) -> dict[str, Any]:
+    enforce_rate_limit(passkey_login_rate_limiter, f"passkey-options:{client_ip(request)}")
     return await webauthn_service.begin_authentication(db, settings=settings)
 
 
@@ -69,6 +76,7 @@ async def login_verify(
     db: DbSession,
     settings: AppSettings,
 ) -> UserOut:
+    enforce_rate_limit(passkey_login_rate_limiter, f"passkey-verify:{client_ip(request)}")
     try:
         user, _cred = await webauthn_service.complete_authentication(
             db,

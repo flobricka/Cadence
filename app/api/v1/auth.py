@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.deps import AppSettings, CurrentUser, DbSession, session_cookie_params
 from app.schemas.auth import LoginRequest, MessageOut, UserOut
+from app.security.rate_limit import client_ip, enforce_rate_limit, login_rate_limiter
 from app.services import auth as auth_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -17,6 +18,10 @@ async def login(
     db: DbSession,
     settings: AppSettings,
 ) -> UserOut:
+    ip = client_ip(request)
+    username_key = body.username.strip().lower()
+    enforce_rate_limit(login_rate_limiter, f"login:{ip}:{username_key}")
+
     user = await auth_service.authenticate(
         db, username=body.username, password=body.password
     )

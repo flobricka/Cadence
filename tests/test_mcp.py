@@ -374,3 +374,26 @@ async def test_mcp_does_not_leak_secrets_in_tool_payloads(
     assert "token_hash" not in text
     assert "fernet" not in text
     assert "api_key" not in text
+
+
+@pytest.mark.asyncio
+async def test_mcp_internal_error_does_not_leak_exception_details(
+    mcp_on,
+    auth_client: AsyncClient,
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = await _create_token(auth_client, scopes=["read:activities"])
+    secret = "super-secret-db-dsn-should-never-leak"
+
+    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError(secret)
+
+    monkeypatch.setattr("app.services.mcp_tools.list_tools_for_mcp", _boom)
+    response = await _rpc(client, created["token"], "tools/list")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["error"]["code"] == -32603
+    assert body["error"]["message"] == "Internal error"
+    assert "data" not in body["error"]
+    assert secret not in response.text
