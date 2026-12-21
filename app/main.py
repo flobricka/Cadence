@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import __version__
+from app.api.mcp import router as mcp_router
 from app.api.v1.router import api_router
 from app.config import get_settings
 from app.security.headers import SecurityHeadersMiddleware
@@ -35,6 +36,8 @@ def create_app() -> FastAPI:
     )
     application.add_middleware(SecurityHeadersMiddleware)
     application.include_router(api_router)
+    # Separate auth surface (scoped Bearer) — not under /api/v1 session cookie floor
+    application.include_router(mcp_router)
     return application
 
 

@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     webauthn_origin: str = "http://localhost:5173"
     webauthn_challenge_ttl_seconds: int = 300
 
+    # Read-only MCP server (separate auth surface; off by default)
+    mcp_enabled: bool = False
+
     @field_validator("cookie_samesite", mode="before")
     @classmethod
     def normalize_samesite(cls, value: object) -> str:

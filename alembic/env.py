@@ -18,6 +18,7 @@ from app.models import (  # noqa: F401 — register models
     AiProposal,
     DailyHealth,
     IntegrationCredential,
+    McpToken,
     PersonalRecord,
     Session,
     SyncRun,
