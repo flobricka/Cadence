@@ -131,6 +131,20 @@ const { ApiErrorMock, apiMock } = vi.hoisted(() => {
       revokePasskey: vi.fn(async () => undefined),
       passkeyRegisterOptions: vi.fn(),
       passkeyRegisterVerify: vi.fn(),
+      listMcpTokens: vi.fn(async () => ({
+        items: [] as Array<{
+          id: number;
+          label: string;
+          token_prefix: string;
+          scopes: string[];
+          created_at: string;
+          last_used_at: string | null;
+          expires_at: string | null;
+          revoked_at: string | null;
+        }>,
+      })),
+      createMcpToken: vi.fn(),
+      revokeMcpToken: vi.fn(),
     },
   };
 });
@@ -157,6 +171,7 @@ describe("SyncSettingsPage Garmin flows", () => {
     localStorage.clear();
     passkeyLib.passkeysSupported.mockReturnValue(true);
     apiMock.listPasskeys.mockResolvedValue({ items: [] });
+    apiMock.listMcpTokens.mockResolvedValue({ items: [] });
     apiMock.garminStatus.mockResolvedValue(disconnectedStatus);
     apiMock.storeGarminKey.mockResolvedValue({
       detail: "Garmin Personal API key stored encrypted at rest.",
@@ -279,6 +294,106 @@ describe("SyncSettingsPage Garmin flows", () => {
     });
     expect(await screen.findByText(/Passkey revoked/i)).toBeInTheDocument();
     expect(screen.getByText(/No passkeys registered yet/i)).toBeInTheDocument();
+  });
+
+  it("creates an MCP token once, copies it, then revokes from the list", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    apiMock.createMcpToken.mockImplementation(async () => {
+      apiMock.listMcpTokens.mockResolvedValue({
+        items: [
+          {
+            id: 3,
+            label: "Claude desktop",
+            token_prefix: "cad_mcp_Ab12",
+            scopes: ["read:activities", "read:prs"],
+            created_at: "2026-12-21T12:00:00Z",
+            last_used_at: null,
+            expires_at: null,
+            revoked_at: null,
+          },
+        ],
+      });
+      return {
+        id: 3,
+        label: "Claude desktop",
+        token_prefix: "cad_mcp_Ab12",
+        scopes: ["read:activities", "read:prs"],
+        created_at: "2026-12-21T12:00:00Z",
+        last_used_at: null,
+        expires_at: null,
+        revoked_at: null,
+        token: "cad_mcp_Ab12secret-token-value",
+      };
+    });
+    apiMock.revokeMcpToken.mockImplementation(async () => {
+      apiMock.listMcpTokens.mockResolvedValue({
+        items: [
+          {
+            id: 3,
+            label: "Claude desktop",
+            token_prefix: "cad_mcp_Ab12",
+            scopes: ["read:activities", "read:prs"],
+            created_at: "2026-12-21T12:00:00Z",
+            last_used_at: null,
+            expires_at: null,
+            revoked_at: "2026-12-21T13:00:00Z",
+          },
+        ],
+      });
+      return {
+        id: 3,
+        label: "Claude desktop",
+        token_prefix: "cad_mcp_Ab12",
+        scopes: ["read:activities", "read:prs"],
+        created_at: "2026-12-21T12:00:00Z",
+        last_used_at: null,
+        expires_at: null,
+        revoked_at: "2026-12-21T13:00:00Z",
+      };
+    });
+
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { name: "Read-only MCP access" }),
+    ).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("MCP token label"), "Claude desktop");
+    await userEvent.click(screen.getByLabelText("PRs & pace gaps"));
+    await userEvent.click(screen.getByRole("button", { name: "Create token" }));
+
+    await waitFor(() => {
+      expect(apiMock.createMcpToken).toHaveBeenCalledWith({
+        label: "Claude desktop",
+        scopes: ["read:activities", "read:prs"],
+        expires_at: null,
+      });
+    });
+
+    expect(await screen.findByText("cad_mcp_Ab12secret-token-value")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Copy this token now\. It will not be shown again/i),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("cad_mcp_Ab12secret-token-value");
+    });
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+
+    expect(screen.getByText(/Claude desktop/)).toBeInTheDocument();
+    expect(screen.getByText(/cad_mcp_Ab12…/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    await waitFor(() => {
+      expect(apiMock.revokeMcpToken).toHaveBeenCalledWith(3);
+    });
+    expect(await screen.findByText(/MCP token revoked/i)).toBeInTheDocument();
+    expect(screen.getByText("Revoked")).toBeInTheDocument();
   });
 });
 

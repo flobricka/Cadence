@@ -241,6 +241,27 @@ export interface PasskeyList {
   items: Passkey[];
 }
 
+export type McpScope = "read:activities" | "read:prs" | "read:plans" | "read:health";
+
+export interface McpToken {
+  id: number;
+  label: string;
+  token_prefix: string;
+  scopes: McpScope[] | string[];
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface McpTokenList {
+  items: McpToken[];
+}
+
+export interface McpTokenCreated extends McpToken {
+  token: string;
+}
+
 export interface ApiErrorBody {
   detail?: string | Array<{ msg?: string }>;
 }

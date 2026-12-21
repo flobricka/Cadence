@@ -1,6 +1,17 @@
 # TLS reverse proxy for Cadence on an OVH VPS.
-# Serves the compiled SPA from /srv and proxies /api/* to FastAPI.
+# Serves the compiled SPA from /srv and proxies /api/* + optional /mcp to FastAPI.
 # Replace the site address via CADENCE_DOMAIN (compose) or edit directly.
+#
+# MCP (Euclid guardrail — separate auth surface):
+#   - Keep MCP_ENABLED=false unless you intentionally expose read-only tools.
+#   - When enabled, EVERY /mcp request must send Authorization: Bearer cad_mcp_...
+#     (scoped token from Sync & Settings). Never rely on "network obscurity" alone.
+#   - Safer OVH options than public HTTPS:
+#       1) Localhost-only: bind app to 127.0.0.1 and point MCP clients at
+#          http://127.0.0.1:8000/mcp (no Caddy /mcp handle block).
+#       2) Tailscale-only: serve Cadence on a Tailscale IP / MagicDNS name and
+#          do not publish :443 for MCP clients on the public internet.
+#   - If you do proxy /mcp on public HTTPS, Bearer scope enforcement remains mandatory.
 
 {$CADENCE_DOMAIN:localhost} {
 	encode gzip
@@ -14,6 +25,12 @@
 	}
 
 	handle /api/* {
+		reverse_proxy app:8000
+	}
+
+	# Optional: only useful when MCP_ENABLED=true AND clients use scoped Bearer tokens.
+	# Comment this block out for localhost/Tailscale-only MCP (clients hit :8000 directly).
+	handle /mcp* {
 		reverse_proxy app:8000
 	}
 

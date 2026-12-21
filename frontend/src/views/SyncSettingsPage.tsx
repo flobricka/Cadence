@@ -5,6 +5,8 @@ import type {
   GarminStatus,
   HealthMetricStatus,
   ImportResult,
+  McpScope,
+  McpToken,
   Passkey,
 } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -15,6 +17,13 @@ import {
   readLastSync,
   writeLastSync,
 } from "../lib/syncMeta";
+
+const MCP_SCOPE_OPTIONS: Array<{ value: McpScope; label: string }> = [
+  { value: "read:activities", label: "Activities & heatmap" },
+  { value: "read:prs", label: "PRs & pace gaps" },
+  { value: "read:plans", label: "Training plans" },
+  { value: "read:health", label: "Daily health" },
+];
 
 function resultSummary(result: ImportResult): string {
   return `${result.created} created · ${result.upgraded} upgraded · ${result.updated} updated · ${result.skipped} skipped`;
@@ -61,6 +70,19 @@ function formatPasskeyWhen(iso: string | null): string {
   }).format(date);
 }
 
+function formatMcpWhen(iso: string | null): string {
+  if (!iso) return "Never";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
 export function SyncSettingsPage() {
   const { user, logout } = useAuth();
   const [csvResult, setCsvResult] = useState<ImportResult | null>(null);
@@ -81,6 +103,13 @@ export function SyncSettingsPage() {
   const [passkeyLabel, setPasskeyLabel] = useState("");
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const canUsePasskey = passkeysSupported();
+  const [mcpTokens, setMcpTokens] = useState<McpToken[]>([]);
+  const [mcpLabel, setMcpLabel] = useState("");
+  const [mcpScopes, setMcpScopes] = useState<McpScope[]>(["read:activities"]);
+  const [mcpExpiresAt, setMcpExpiresAt] = useState("");
+  const [mcpBusy, setMcpBusy] = useState(false);
+  const [createdMcpToken, setCreatedMcpToken] = useState<string | null>(null);
+  const [copiedMcp, setCopiedMcp] = useState(false);
 
   const refreshStatus = useCallback(async () => {
     const next = await api.garminStatus();
@@ -99,6 +128,11 @@ export function SyncSettingsPage() {
     setPasskeys(listed.items);
   }, []);
 
+  const refreshMcpTokens = useCallback(async () => {
+    const listed = await api.listMcpTokens();
+    setMcpTokens(listed.items);
+  }, []);
+
   useEffect(() => {
     setLastSync(readLastSync());
     void refreshStatus().catch(() => {
@@ -107,7 +141,10 @@ export function SyncSettingsPage() {
     void refreshPasskeys().catch(() => {
       /* ignore bootstrap errors */
     });
-  }, [refreshStatus, refreshPasskeys]);
+    void refreshMcpTokens().catch(() => {
+      /* ignore bootstrap errors */
+    });
+  }, [refreshStatus, refreshPasskeys, refreshMcpTokens]);
 
   async function onCsv(file: File | null) {
     if (!file) return;
@@ -260,6 +297,66 @@ export function SyncSettingsPage() {
       setError(err instanceof ApiError ? err.message : "Could not revoke passkey");
     } finally {
       setPasskeyBusy(false);
+    }
+  }
+
+  function toggleMcpScope(scope: McpScope) {
+    setMcpScopes((prev) => {
+      if (prev.includes(scope)) {
+        return prev.filter((item) => item !== scope);
+      }
+      return [...prev, scope];
+    });
+  }
+
+  async function onCreateMcpToken(event: FormEvent) {
+    event.preventDefault();
+    if (!mcpLabel.trim() || mcpScopes.length === 0) return;
+    setMcpBusy(true);
+    setError(null);
+    setMessage(null);
+    setCopiedMcp(false);
+    try {
+      const created = await api.createMcpToken({
+        label: mcpLabel.trim(),
+        scopes: mcpScopes,
+        expires_at: mcpExpiresAt ? new Date(mcpExpiresAt).toISOString() : null,
+      });
+      setCreatedMcpToken(created.token);
+      setMcpLabel("");
+      setMcpExpiresAt("");
+      setMessage("MCP token created. Copy it now — it will not be shown again.");
+      await refreshMcpTokens();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not create MCP token");
+    } finally {
+      setMcpBusy(false);
+    }
+  }
+
+  async function onCopyMcpToken() {
+    if (!createdMcpToken) return;
+    try {
+      await navigator.clipboard.writeText(createdMcpToken);
+      setCopiedMcp(true);
+      setMessage("Token copied to clipboard. Store it somewhere safe.");
+    } catch {
+      setError("Could not copy token — select and copy it manually.");
+    }
+  }
+
+  async function onRevokeMcpToken(id: number) {
+    setMcpBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.revokeMcpToken(id);
+      setMessage("MCP token revoked.");
+      await refreshMcpTokens();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not revoke MCP token");
+    } finally {
+      setMcpBusy(false);
     }
   }
 
@@ -575,6 +672,155 @@ export function SyncSettingsPage() {
                 </button>
               </div>
             ))
+          )}
+        </div>
+      </section>
+
+      <section className="section" aria-label="Read-only MCP access">
+        <div className="panel stack">
+          <div className="section-title">
+            <h2>Read-only MCP access</h2>
+            <p className="muted">
+              Scoped Bearer tokens for `/mcp` — never unauthenticated on public HTTPS. Set{" "}
+              <span className="metric">MCP_ENABLED=true</span> on the server to expose the endpoint.
+            </p>
+          </div>
+
+          <form className="stack" onSubmit={(e) => void onCreateMcpToken(e)}>
+            <label className="stack">
+              <span className="muted">Label</span>
+              <input
+                type="text"
+                name="mcp_label"
+                maxLength={128}
+                placeholder="Claude desktop"
+                value={mcpLabel}
+                onChange={(e) => setMcpLabel(e.target.value)}
+                aria-label="MCP token label"
+                disabled={mcpBusy}
+              />
+            </label>
+
+            <fieldset className="stack mcp-scopes" disabled={mcpBusy}>
+              <legend className="muted">Read-only scopes</legend>
+              <div className="pill-row mcp-scope-row">
+                {MCP_SCOPE_OPTIONS.map((option) => {
+                  const checked = mcpScopes.includes(option.value);
+                  return (
+                    <label key={option.value} className="mcp-scope-option">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleMcpScope(option.value)}
+                        aria-label={option.label}
+                      />
+                      <span className="evidence-pill" data-active={checked ? "true" : "false"}>
+                        {option.value}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            <label className="stack">
+              <span className="muted">Expires (optional)</span>
+              <input
+                type="date"
+                name="mcp_expires"
+                value={mcpExpiresAt}
+                onChange={(e) => setMcpExpiresAt(e.target.value)}
+                aria-label="MCP token expiry date"
+                disabled={mcpBusy}
+              />
+            </label>
+
+            <div className="row">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={mcpBusy || !mcpLabel.trim() || mcpScopes.length === 0}
+              >
+                {mcpBusy ? "Creating…" : "Create token"}
+              </button>
+            </div>
+          </form>
+
+          {createdMcpToken ? (
+            <div className="mcp-once stack" role="status">
+              <p className="muted">
+                Copy this token now. It will not be shown again — only the prefix is stored for
+                display.
+              </p>
+              <div className="row mcp-once-row">
+                <code className="metric mcp-token-value">{createdMcpToken}</code>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => void onCopyMcpToken()}
+                >
+                  {copiedMcp ? "Copied" : "Copy"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setCreatedMcpToken(null);
+                    setCopiedMcp(false);
+                  }}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {mcpTokens.length === 0 ? (
+            <p className="muted">No MCP tokens yet.</p>
+          ) : (
+            mcpTokens.map((token) => {
+              const revoked = token.revoked_at != null;
+              return (
+                <div className="status-row" key={token.id}>
+                  <strong>
+                    {token.label}
+                    <span className="muted metric"> · {token.token_prefix}…</span>
+                  </strong>
+                  <span className="muted">
+                    <span className="pill-row mcp-scope-pills">
+                      {token.scopes.map((scope) => (
+                        <span className="evidence-pill" key={scope}>
+                          {scope}
+                        </span>
+                      ))}
+                    </span>
+                    <span className="metric">
+                      {" "}
+                      · Last used {formatMcpWhen(token.last_used_at)}
+                      {token.expires_at ? ` · Expires ${formatMcpWhen(token.expires_at)}` : ""}
+                    </span>
+                  </span>
+                  <span
+                    className="status-pill"
+                    data-state={revoked ? "unavailable" : "confirmed"}
+                  >
+                    {revoked ? "Revoked" : "Active"}
+                  </span>
+                  {revoked ? (
+                    <span />
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={mcpBusy}
+                      onClick={() => void onRevokeMcpToken(token.id)}
+                    >
+                      Revoke
+                    </button>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
       </section>

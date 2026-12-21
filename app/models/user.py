@@ -35,3 +35,6 @@ class User(Base):
     ai_proposals = relationship(
         "AiProposal", back_populates="user", cascade="all, delete-orphan"
     )
+    mcp_tokens = relationship(
+        "McpToken", back_populates="user", cascade="all, delete-orphan"
+    )

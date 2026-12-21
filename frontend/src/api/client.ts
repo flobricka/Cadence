@@ -17,6 +17,10 @@ import type {
   GarminSyncResult,
   Heatmap,
   ImportResult,
+  McpScope,
+  McpToken,
+  McpTokenCreated,
+  McpTokenList,
   Passkey,
   PasskeyList,
   PRReport,
@@ -250,5 +254,24 @@ export const api = {
 
   revokePasskey(id: number): Promise<void> {
     return request<void>(`/api/v1/auth/passkeys/${id}`, { method: "DELETE" });
+  },
+
+  listMcpTokens(): Promise<McpTokenList> {
+    return request<McpTokenList>("/api/v1/mcp/tokens");
+  },
+
+  createMcpToken(body: {
+    label: string;
+    scopes: McpScope[];
+    expires_at?: string | null;
+  }): Promise<McpTokenCreated> {
+    return request<McpTokenCreated>("/api/v1/mcp/tokens", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  revokeMcpToken(id: number): Promise<McpToken> {
+    return request<McpToken>(`/api/v1/mcp/tokens/${id}`, { method: "DELETE" });
   },
 };

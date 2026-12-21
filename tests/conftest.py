@@ -22,6 +22,7 @@ os.environ.setdefault("WEBAUTHN_RP_ID", "localhost")
 os.environ.setdefault("WEBAUTHN_RP_NAME", "Cadence")
 os.environ.setdefault("WEBAUTHN_ORIGIN", "http://test")
 os.environ.setdefault("WEBAUTHN_CHALLENGE_TTL_SECONDS", "300")
+os.environ.setdefault("MCP_ENABLED", "false")
 os.environ.setdefault(
     "DATABASE_URL",
     "postgresql+asyncpg://cadence:cadence@127.0.0.1:5432/cadence_test",
