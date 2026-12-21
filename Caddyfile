@@ -1,0 +1,18 @@
+# TLS reverse proxy for Cadence on an OVH VPS.
+# Replace the site address via CADENCE_DOMAIN (compose) or edit directly.
+# In docker-compose, upstream is the `app` service on the internal network.
+
+{$CADENCE_DOMAIN:localhost} {
+	encode gzip
+
+	header {
+		# Defense in depth — app also sets these
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Compose service name; for host-network / bare-metal use 127.0.0.1:8000
+	reverse_proxy app:8000
+}

@@ -1,0 +1,91 @@
+services:
+  db:
+    image: postgres:18@sha256:07315615d76e42127d2030b527f049d8a0af49e64f2b6fe6fcde26f9ce4bf786
+    container_name: cadence-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cadence
+      POSTGRES_USER: cadence
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cadence}
+    volumes:
+      - cadence_pgdata:/var/lib/postgresql/data
+      - ./backups:/backups
+    # Public-VPS floor: never expose Postgres beyond localhost
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cadence -d cadence"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cadence-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://cadence:${POSTGRES_PASSWORD:-cadence}@db:5432/cadence
+    depends_on:
+      db:
+        condition: service_healthy
+    # Bind app to loopback only; Caddy terminates TLS on 80/443
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  caddy:
+    image: caddy:2.9-alpine@sha256:cf1bd22f2415bc99b785ece1df2c49d32985ac4ac42d84df335be17350593693
+    container_name: cadence-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+  backup:
+    image: postgres:18@sha256:07315615d76e42127d2030b527f049d8a0af49e64f2b6fe6fcde26f9ce4bf786
+    container_name: cadence-backup
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: cadence
+      PGPASSWORD: ${POSTGRES_PASSWORD:-cadence}
+      PGDATABASE: cadence
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup_pg.sh:/scripts/backup_pg.sh:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    # Daily pg_dump at 03:15 UTC with retention pruning
+    command:
+      - |
+        apk add --no-cache bash >/dev/null 2>&1 || true
+        while true; do
+          /scripts/backup_pg.sh
+          sleep 86400
+        done
+
+volumes:
+  cadence_pgdata:
+  caddy_data:
+  caddy_config:
