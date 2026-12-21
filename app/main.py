@@ -9,13 +9,18 @@ from app import __version__
 from app.api.v1.router import api_router
 from app.config import get_settings
 from app.security.headers import SecurityHeadersMiddleware
+from app.services.garmin.scheduler import start_scheduler, stop_scheduler
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Settings are validated at import/startup via get_settings()
     get_settings()
-    yield
+    start_scheduler()
+    try:
+        yield
+    finally:
+        await stop_scheduler()
 
 
 def create_app() -> FastAPI:

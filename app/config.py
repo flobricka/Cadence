@@ -39,6 +39,15 @@ class Settings(BaseSettings):
 
     backup_retention_days: int = 14
 
+    # Garmin Connect Personal API (pull-based; scheduler off by default / in tests)
+    garmin_api_base_url: str = "https://personal.connectapi.garmin.com"
+    garmin_sync_enabled: bool = False
+    garmin_sync_interval_minutes: int = 60
+    garmin_sync_lookback_days: int = 14
+    garmin_http_timeout_seconds: float = 30.0
+    garmin_http_max_retries: int = 3
+    garmin_token_refresh_buffer_minutes: int = 30
+
     @field_validator("cookie_samesite", mode="before")
     @classmethod
     def normalize_samesite(cls, value: object) -> str:
