@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { ActivitySummary, Heatmap as HeatmapData, PRReport, TrainingPlan } from "../api/types";
+import type {
+  ActivitySummary,
+  DashboardArchive,
+  Heatmap as HeatmapData,
+  PRReport,
+  TrainingPlan,
+} from "../api/types";
 import { Heatmap } from "../components/Heatmap";
 import { RidgelineChart } from "../components/RidgelineChart";
 import { ScatterChart } from "../components/ScatterChart";
@@ -14,10 +20,7 @@ import {
   last30dDailyKm,
   last30dKm,
   meanMetersPerBeat,
-  monthlySportSeries,
-  ridgelineByYear,
   splitByWindow,
-  sumDistanceMeters,
 } from "../lib/analytics";
 import {
   formatDateTime,
@@ -27,6 +30,8 @@ import {
   sportLabel,
 } from "../lib/format";
 
+const ARCHIVE_YEAR_FROM = 2017;
+
 export function DashboardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const yearParam = Number(searchParams.get("year") ?? new Date().getFullYear());
@@ -34,7 +39,7 @@ export function DashboardPage() {
   const year = Number.isFinite(yearParam) ? yearParam : new Date().getFullYear();
 
   const [activities, setActivities] = useState<ActivitySummary[]>([]);
-  const [allForCharts, setAllForCharts] = useState<ActivitySummary[]>([]);
+  const [archive, setArchive] = useState<DashboardArchive | null>(null);
   const [heatmap, setHeatmap] = useState<HeatmapData | null>(null);
   const [prs, setPrs] = useState<PRReport | null>(null);
   const [plan, setPlan] = useState<TrainingPlan | null>(null);
@@ -48,16 +53,20 @@ export function DashboardPage() {
       setLoading(true);
       setError(null);
       try {
-        const [list, all, heat, prReport, plans] = await Promise.all([
+        const [list, archiveData, heat, prReport, plans] = await Promise.all([
           api.listActivities({ page: 1, page_size: 100, sport: sport || undefined }),
-          api.listActivities({ page: 1, page_size: 100 }),
+          api.getDashboardArchive({
+            year_from: ARCHIVE_YEAR_FROM,
+            year_to: year,
+            sport: sport || undefined,
+          }),
           api.getHeatmap(year),
           api.getPRs(),
           api.listTrainingPlans("active"),
         ]);
         if (cancelled) return;
         setActivities(list.items);
-        setAllForCharts(all.items);
+        setArchive(archiveData);
         setHeatmap(heat);
         setPrs(prReport);
         setPlan(plans.items[0] ?? null);
@@ -73,9 +82,16 @@ export function DashboardPage() {
     };
   }, [year, sport]);
 
-  const chartSource = allForCharts;
-  const ridges = useMemo(() => ridgelineByYear(chartSource, 2017, 2026), [chartSource]);
-  const stacked = useMemo(() => monthlySportSeries(chartSource, 2017, 2026), [chartSource]);
+  // Recent-page activities still power short-window KPI tiles / scatter.
+  const chartSource = activities;
+  const ridges = useMemo(
+    () => archive?.ridgeline ?? [],
+    [archive],
+  );
+  const stacked = useMemo(
+    () => archive?.monthly_by_sport ?? [],
+    [archive],
+  );
   const spark30 = useMemo(() => last30dDailyKm(chartSource), [chartSource]);
   const fiveK = prs?.efforts.find((e) => e.label === "5K");
   const mpb = meanMetersPerBeat(chartSource);
@@ -83,8 +99,9 @@ export function DashboardPage() {
   const recentPts = aerobicEfficiencyPoints(windows.recent);
   const priorPts = aerobicEfficiencyPoints(windows.prior);
 
-  const totalKm = sumDistanceMeters(chartSource) / 1000;
-  const totalCount = chartSource.length;
+  const totalKm = (archive?.total_distance_m ?? 0) / 1000;
+  const totalCount = archive?.total_activities ?? 0;
+  const sinceYear = archive?.first_year ?? ARCHIVE_YEAR_FROM;
   const yearOptions = useMemo(() => {
     const current = new Date().getFullYear();
     return Array.from({ length: 12 }, (_, i) => current - i);
@@ -135,7 +152,9 @@ export function DashboardPage() {
             <p className="hero-sub">
               {loading
                 ? "Loading archive…"
-                : `since 2017, in ${totalCount.toLocaleString()} activities`}
+                : totalCount === 0
+                  ? "No activities in this range yet"
+                  : `since ${sinceYear}, in ${totalCount.toLocaleString()} activities`}
             </p>
           </div>
           <div className="pill-row">
@@ -173,7 +192,7 @@ export function DashboardPage() {
         </div>
         <RidgelineChart
           series={ridges}
-          currentYear={Math.min(2026, year)}
+          currentYear={Math.min(year, new Date().getFullYear())}
           ariaLabel="Multi-year ridgeline of monthly training volume"
         />
       </section>
@@ -238,7 +257,7 @@ export function DashboardPage() {
           </div>
           <StackedMonthChart
             rows={stacked}
-            ariaLabel="Stacked monthly kilometres by sport from 2017 to 2026"
+            ariaLabel={`Stacked monthly kilometres by sport from ${ARCHIVE_YEAR_FROM} to ${year}`}
           />
         </div>
         <div className="panel stack">

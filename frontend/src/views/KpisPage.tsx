@@ -113,7 +113,7 @@ export function KpisPage() {
                           ? formatDuration(effort.target_time_s)
                           : "Unavailable"}
                       </td>
-                      <td className="metric">
+                      <td className="metric track-lane-gap">
                         {effort.pace_gap_s_per_km != null
                           ? formatPaceGap(effort.pace_gap_s_per_km)
                           : "No record yet"}

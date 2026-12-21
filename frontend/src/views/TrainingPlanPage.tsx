@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import type { AiProposal, TrainingPlan } from "../api/types";
 import { VolumeRamp } from "../components/VolumeRamp";
 import { dayName, formatDate, formatDuration, formatKm } from "../lib/format";
+import { sortPlanSessions } from "../lib/planSessions";
 
 interface WeekAgg {
   week: number;
@@ -384,7 +385,7 @@ export function TrainingPlanPage() {
                 </tr>
               </thead>
               <tbody>
-                {active.sessions.map((session) => (
+                {sortPlanSessions(active.sessions).map((session) => (
                   <tr key={session.id}>
                     <td className="metric">{session.week_number}</td>
                     <td>{dayName(session.day_of_week)}</td>

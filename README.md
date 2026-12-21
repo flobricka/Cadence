@@ -39,6 +39,7 @@ Internet → Caddy (TLS :443)
 | GET | `/activities`, `/activities/{id}` | session |
 | GET | `/prs` | session |
 | GET | `/analytics/heatmap?year=YYYY` | session |
+| GET | `/dashboard/archive` | session |
 | GET | `/training-plans`, `/training-plans/{id}` | session |
 | GET | `/coaching/proposals` | session |
 | POST | `/coaching/proposals` | session |
