@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "../api/client";
-import type { TrainingPlan } from "../api/types";
+import type { AiProposal, TrainingPlan } from "../api/types";
 import { VolumeRamp } from "../components/VolumeRamp";
 import { dayName, formatDate, formatDuration, formatKm } from "../lib/format";
 
@@ -50,6 +50,17 @@ const RACE_BLOCKS = [
   },
 ] as const;
 
+const DIFF_FIELDS: Array<{ key: string; label: string }> = [
+  { key: "planned_distance_m", label: "Distance" },
+  { key: "planned_duration_s", label: "Duration" },
+  { key: "focus", label: "Focus" },
+  { key: "zones", label: "Zones" },
+  { key: "notes", label: "Notes" },
+  { key: "day_of_week", label: "Day" },
+  { key: "target_pace_s_per_km", label: "Target pace" },
+  { key: "scheduled_date", label: "Date" },
+];
+
 function aggregateWeeks(plan: TrainingPlan): WeekAgg[] {
   const map = new Map<number, WeekAgg>();
   for (const session of plan.sessions) {
@@ -81,19 +92,92 @@ const FALLBACK_RAMP = [
   { week: 5, km: 14 },
 ];
 
+function formatDiffValue(key: string, value: unknown): string {
+  if (value == null || value === "") return "—";
+  if (key === "planned_distance_m" && typeof value === "number") {
+    return formatKm(value);
+  }
+  if (key === "planned_duration_s" && typeof value === "number") {
+    return formatDuration(value);
+  }
+  if (key === "day_of_week" && typeof value === "number") {
+    return dayName(value);
+  }
+  if (key === "target_pace_s_per_km" && typeof value === "number") {
+    const mins = Math.floor(value / 60);
+    const secs = Math.round(value % 60);
+    return `${mins}:${secs.toString().padStart(2, "0")}/km`;
+  }
+  return String(value);
+}
+
+function ProposalDiff({ proposal }: { proposal: AiProposal }) {
+  if (!proposal.proposed_changes.length) {
+    return <p className="muted">No session edits in this proposal.</p>;
+  }
+  return (
+    <div className="proposal-diffs">
+      {proposal.proposed_changes.map((change) => {
+        const rows = DIFF_FIELDS.filter(({ key }) => {
+          const before = change.before[key];
+          const after = change.after[key];
+          return before !== undefined || after !== undefined;
+        });
+        return (
+          <div key={change.session_id} className="proposal-diff">
+            <div className="kpi-label">Session {change.session_id}</div>
+            {rows.length === 0 ? (
+              <p className="muted">No field diffs.</p>
+            ) : (
+              <ul className="diff-list">
+                {rows.map(({ key, label }) => (
+                  <li key={key}>
+                    <span className="diff-label">{label}</span>
+                    <span className="metric diff-before">
+                      {formatDiffValue(key, change.before[key])}
+                    </span>
+                    <span className="muted" aria-hidden="true">
+                      →
+                    </span>
+                    <span className="metric diff-after">
+                      {formatDiffValue(key, change.after[key])}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function TrainingPlanPage() {
   const [plans, setPlans] = useState<TrainingPlan[]>([]);
+  const [proposals, setProposals] = useState<AiProposal[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [proposalError, setProposalError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
+  const [actingId, setActingId] = useState<number | null>(null);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set(["base"]));
+
+  const loadPlans = useCallback(async () => {
+    const data = await api.listTrainingPlans();
+    setPlans(data.items);
+  }, []);
+
+  const loadProposals = useCallback(async () => {
+    const data = await api.listProposals();
+    setProposals(data.items);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       try {
-        const data = await api.listTrainingPlans();
-        if (cancelled) return;
-        setPlans(data.items);
+        await Promise.all([loadPlans(), loadProposals()]);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load plans");
       } finally {
@@ -104,7 +188,7 @@ export function TrainingPlanPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadPlans, loadProposals]);
 
   const active = useMemo(
     () => plans.find((p) => p.status === "active") ?? plans[0] ?? null,
@@ -120,6 +204,15 @@ export function TrainingPlanPage() {
     }));
   }, [weeks]);
 
+  const pending = useMemo(
+    () => proposals.filter((p) => p.status === "pending"),
+    [proposals],
+  );
+  const accepted = useMemo(
+    () => proposals.filter((p) => p.status === "accepted"),
+    [proposals],
+  );
+
   function toggle(id: string) {
     setOpenIds((prev) => {
       const next = new Set(prev);
@@ -127,6 +220,58 @@ export function TrainingPlanPage() {
       else next.add(id);
       return next;
     });
+  }
+
+  async function onGenerate() {
+    setGenerating(true);
+    setProposalError(null);
+    try {
+      await api.generateProposals();
+      await loadProposals();
+    } catch (err) {
+      setProposalError(err instanceof Error ? err.message : "Failed to generate proposals");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function onAccept(id: number) {
+    setActingId(id);
+    setProposalError(null);
+    try {
+      await api.acceptProposal(id);
+      await Promise.all([loadProposals(), loadPlans()]);
+    } catch (err) {
+      setProposalError(err instanceof Error ? err.message : "Failed to accept proposal");
+    } finally {
+      setActingId(null);
+    }
+  }
+
+  async function onReject(id: number) {
+    setActingId(id);
+    setProposalError(null);
+    try {
+      await api.rejectProposal(id);
+      await loadProposals();
+    } catch (err) {
+      setProposalError(err instanceof Error ? err.message : "Failed to reject proposal");
+    } finally {
+      setActingId(null);
+    }
+  }
+
+  async function onUndo(id: number) {
+    setActingId(id);
+    setProposalError(null);
+    try {
+      await api.undoProposal(id);
+      await Promise.all([loadProposals(), loadPlans()]);
+    } catch (err) {
+      setProposalError(err instanceof Error ? err.message : "Failed to undo proposal");
+    } finally {
+      setActingId(null);
+    }
   }
 
   return (
@@ -252,6 +397,109 @@ export function TrainingPlanPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="section" aria-label="Coaching proposals">
+        <div className="section-title">
+          <div>
+            <h2>Coaching proposals</h2>
+            <p className="muted">Review before apply — nothing changes until you accept</p>
+          </div>
+          <button
+            type="button"
+            className="pill-btn pill-btn-primary"
+            onClick={() => void onGenerate()}
+            disabled={generating || actingId != null}
+          >
+            {generating ? "Checking…" : "Check for suggestions"}
+          </button>
+        </div>
+
+        {proposalError ? (
+          <p className="error-text" role="alert">
+            {proposalError}
+          </p>
+        ) : null}
+
+        {pending.length === 0 ? (
+          <p className="muted">No pending proposals. Run a check when you want fresh signals.</p>
+        ) : (
+          <div className="stack proposal-list">
+            {pending.map((proposal) => (
+              <article key={proposal.id} className="proposal-row">
+                <div className="row-between">
+                  <div>
+                    <h3 className="proposal-title">{proposal.title}</h3>
+                    <p className="muted">{proposal.reason}</p>
+                  </div>
+                  <span className="status-pill" data-state="pending">
+                    Pending
+                  </span>
+                </div>
+                <div className="pill-row" aria-label="Evidence">
+                  {proposal.evidence.map((item, idx) => (
+                    <span key={`${proposal.id}-ev-${idx}`} className="pill evidence-pill">
+                      {item.label}
+                      {item.value != null ? (
+                        <span className="metric"> · {String(item.value)}</span>
+                      ) : null}
+                    </span>
+                  ))}
+                </div>
+                <ProposalDiff proposal={proposal} />
+                <div className="pill-row">
+                  <button
+                    type="button"
+                    className="pill-btn pill-btn-primary"
+                    disabled={actingId != null}
+                    onClick={() => void onAccept(proposal.id)}
+                  >
+                    {actingId === proposal.id ? "Working…" : "Accept"}
+                  </button>
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    disabled={actingId != null}
+                    onClick={() => void onReject(proposal.id)}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        {accepted.length > 0 ? (
+          <div className="stack">
+            <div className="section-title">
+              <h3>Recently accepted</h3>
+            </div>
+            {accepted.map((proposal) => (
+              <div key={proposal.id} className="proposal-row proposal-row-accepted">
+                <div className="row-between">
+                  <div>
+                    <div className="proposal-title">{proposal.title}</div>
+                    <p className="muted">
+                      Accepted
+                      {proposal.reviewed_at
+                        ? ` · ${formatDate(proposal.reviewed_at.slice(0, 10))}`
+                        : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    disabled={actingId != null}
+                    onClick={() => void onUndo(proposal.id)}
+                  >
+                    {actingId === proposal.id ? "Working…" : "Undo"}
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         ) : null}
       </section>

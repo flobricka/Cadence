@@ -132,6 +132,51 @@ export interface TrainingPlanList {
   total: number;
 }
 
+export type ProposalStatus = "pending" | "accepted" | "rejected" | "undone";
+
+export interface ProposalEvidence {
+  type: string;
+  label: string;
+  detail?: string | null;
+  value?: number | string | null;
+  activity_id?: number | null;
+  day?: string | null;
+}
+
+export interface ProposedSessionChange {
+  session_id: number;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+}
+
+export interface AiProposal {
+  id: number;
+  user_id: number;
+  training_plan_id: number | null;
+  status: ProposalStatus;
+  title: string;
+  summary: string;
+  reason: string;
+  evidence: ProposalEvidence[];
+  proposed_changes: ProposedSessionChange[];
+  previous_snapshot: { sessions?: Array<Record<string, unknown>> } | null;
+  rejection_note: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+  undone_at: string | null;
+}
+
+export interface AiProposalList {
+  items: AiProposal[];
+  total: number;
+}
+
+export interface AiProposalGenerateResult {
+  items: AiProposal[];
+  created: number;
+  detail: string;
+}
+
 export type HealthState = "confirmed" | "pending" | "stale" | "unavailable";
 export type GarminConnection = "connected" | "disconnected";
 export type SyncRunStatus = "running" | "succeeded" | "failed" | "skipped" | "never";

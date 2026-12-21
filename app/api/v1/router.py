@@ -11,6 +11,7 @@ from app.api.v1 import (
     activities,
     analytics,
     auth,
+    coaching,
     export,
     garmin,
     health,
@@ -30,4 +31,5 @@ api_router.include_router(prs.router)
 api_router.include_router(analytics.router)
 api_router.include_router(export.router)
 api_router.include_router(training_plans.router)
+api_router.include_router(coaching.router)
 api_router.include_router(garmin.router)

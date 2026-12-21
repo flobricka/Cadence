@@ -1,6 +1,7 @@
 """ORM models."""
 
 from app.models.activity import Activity, ActivityStream
+from app.models.ai_proposal import AiProposal
 from app.models.daily_health import DailyHealth
 from app.models.integration_credential import IntegrationCredential
 from app.models.personal_record import PersonalRecord
@@ -23,4 +24,5 @@ __all__ = [
     "SyncRun",
     "WebAuthnCredential",
     "WebAuthnChallenge",
+    "AiProposal",
 ]
