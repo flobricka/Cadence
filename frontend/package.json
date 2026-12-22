@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "demo": "vite --config vite.demo.config.ts",
     "build": "tsc -b && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "lint": "eslint .",
@@ -13,8 +14,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.2.5",
-    "@fontsource/space-grotesk": "^5.3.1",
+    "@fontsource-variable/archivo": "^5.3.1",
     "@simplewebauthn/browser": "^13.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

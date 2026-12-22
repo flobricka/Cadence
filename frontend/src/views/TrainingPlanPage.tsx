@@ -1,152 +1,92 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { AiProposal, TrainingPlan } from "../api/types";
-import { VolumeRamp } from "../components/VolumeRamp";
-import { dayName, formatDate, formatDuration, formatKm } from "../lib/format";
+import type { AiProposal, TrainingPlan, TrainingPlanSession } from "../api/types";
+import { Problem, Toast, type ToastMessage } from "../components/Feedback";
+import { CheckIcon } from "../layout/icons";
+import { addDays, dayKey, parseDay, startOfWeek } from "../lib/dates";
+import { dayName, formatDate, formatDuration, formatKmShort, formatPace } from "../lib/format";
+import { planPosition, sessionDate, type PlanPosition } from "../lib/planCalendar";
 import { sortPlanSessions } from "../lib/planSessions";
+import { useLoad } from "../lib/useLoad";
 
-interface WeekAgg {
-  week: number;
-  focus: string[];
-  plannedDistance: number;
-  plannedDuration: number;
-  zones: string[];
-  completed: number;
-  total: number;
-}
-
-const RACE_BLOCKS = [
-  {
-    id: "base",
-    name: "Base",
-    goal: "Aerobic volume and easy consistency",
-    typical: "4–5 easy runs · one long run",
-    zones: "Z2",
-    race: "No tune-up race",
-  },
-  {
-    id: "5k",
-    name: "5K block",
-    goal: "Speed endurance toward Sub-19",
-    typical: "Intervals + tempo · long run held",
-    zones: "Z3–Z5",
-    race: "Optional 5K tune-up if scheduled",
-  },
-  {
-    id: "10k",
-    name: "10K block",
-    goal: "Threshold work toward Sub-40",
-    typical: "Cruise intervals · steady long run",
-    zones: "Z3–Z4",
-    race: "Optional 10K tune-up if scheduled",
-  },
-  {
-    id: "half",
-    name: "Half marathon block",
-    goal: "Sustainable pace toward Sub-1:30",
-    typical: "Progressions · long run with pace finish",
-    zones: "Z2–Z3",
-    race: "Goal half marathon",
-  },
+const ROAD = [
+  { name: "Base", goal: "Aerobic volume and easy consistency.", week: "Four or five easy runs and one long run, in Z2.", race: null },
+  { name: "5K block", goal: "Speed endurance for a sub-19.", week: "Intervals and tempo in Z3–Z5, long run held.", race: "5K tune-up, if one fits" },
+  { name: "10K block", goal: "Threshold work for a sub-40.", week: "Cruise intervals in Z3–Z4, steady long run.", race: "10K tune-up, if one fits" },
+  { name: "Half marathon block", goal: "Holding pace for a sub-1:30.", week: "Progressions in Z2–Z3, long runs with a pace finish.", race: "Goal half marathon" },
 ] as const;
 
 const DIFF_FIELDS: Array<{ key: string; label: string }> = [
+  { key: "focus", label: "Session" },
   { key: "planned_distance_m", label: "Distance" },
-  { key: "planned_duration_s", label: "Duration" },
-  { key: "focus", label: "Focus" },
+  { key: "planned_duration_s", label: "Time" },
   { key: "zones", label: "Zones" },
-  { key: "notes", label: "Notes" },
+  { key: "target_pace_s_per_km", label: "Pace" },
   { key: "day_of_week", label: "Day" },
-  { key: "target_pace_s_per_km", label: "Target pace" },
   { key: "scheduled_date", label: "Date" },
+  { key: "notes", label: "Notes" },
 ];
 
-function aggregateWeeks(plan: TrainingPlan): WeekAgg[] {
-  const map = new Map<number, WeekAgg>();
-  for (const session of plan.sessions) {
-    const existing = map.get(session.week_number) ?? {
-      week: session.week_number,
-      focus: [],
-      plannedDistance: 0,
-      plannedDuration: 0,
-      zones: [],
-      completed: 0,
-      total: 0,
-    };
-    existing.total += 1;
-    if (session.completed_activity_id) existing.completed += 1;
-    if (session.focus) existing.focus.push(session.focus);
-    if (session.zones) existing.zones.push(session.zones);
-    existing.plannedDistance += session.planned_distance_m ?? 0;
-    existing.plannedDuration += session.planned_duration_s ?? 0;
-    map.set(session.week_number, existing);
-  }
-  return [...map.values()].sort((a, b) => a.week - b.week);
-}
-
-const FALLBACK_RAMP = [
-  { week: 1, km: 12 },
-  { week: 2, km: 18 },
-  { week: 3, km: 21 },
-  { week: 4, km: 24 },
-  { week: 5, km: 14 },
-];
+const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
 function formatDiffValue(key: string, value: unknown): string {
-  if (value == null || value === "") return "—";
-  if (key === "planned_distance_m" && typeof value === "number") {
-    return formatKm(value);
-  }
-  if (key === "planned_duration_s" && typeof value === "number") {
-    return formatDuration(value);
-  }
-  if (key === "day_of_week" && typeof value === "number") {
-    return dayName(value);
-  }
-  if (key === "target_pace_s_per_km" && typeof value === "number") {
-    const mins = Math.floor(value / 60);
-    const secs = Math.round(value % 60);
-    return `${mins}:${secs.toString().padStart(2, "0")}/km`;
+  if (value == null || value === "") return "none";
+  if (typeof value === "number") {
+    if (key === "planned_distance_m") return formatKmShort(value);
+    if (key === "planned_duration_s") return formatDuration(value);
+    if (key === "day_of_week") return dayName(value);
+    if (key === "target_pace_s_per_km") return formatPace(value);
   }
   return String(value);
 }
 
-function ProposalDiff({ proposal }: { proposal: AiProposal }) {
-  if (!proposal.proposed_changes.length) {
-    return <p className="muted">No session edits in this proposal.</p>;
+interface Week {
+  number: number;
+  planned: number;
+  completed: number;
+  sessions: TrainingPlanSession[];
+}
+
+function groupWeeks(plan: TrainingPlan): Week[] {
+  const weeks = new Map<number, Week>();
+  for (const s of sortPlanSessions(plan.sessions)) {
+    const week = weeks.get(s.week_number) ?? {
+      number: s.week_number,
+      planned: 0,
+      completed: 0,
+      sessions: [],
+    };
+    week.sessions.push(s);
+    week.planned += s.planned_distance_m ?? 0;
+    if (s.completed_activity_id != null) week.completed += s.planned_distance_m ?? 0;
+    weeks.set(s.week_number, week);
   }
+  return [...weeks.values()];
+}
+
+function Ramp({ weeks, position }: { weeks: Week[]; position: PlanPosition }) {
+  const max = Math.max(1, ...weeks.map((w) => w.planned));
   return (
-    <div className="proposal-diffs">
-      {proposal.proposed_changes.map((change) => {
-        const rows = DIFF_FIELDS.filter(({ key }) => {
-          const before = change.before[key];
-          const after = change.after[key];
-          return before !== undefined || after !== undefined;
-        });
+    <div className="ramp" role="img" aria-label={`Planned distance by week: ${weeks.map((w) => `week ${w.number}, ${formatKmShort(w.planned)}`).join("; ")}`}>
+      {weeks.map((w) => {
+        const height = Math.max(4, (w.planned / max) * 82);
+        const now = position.phase === "active" && w.number === position.week;
         return (
-          <div key={change.session_id} className="proposal-diff">
-            <div className="kpi-label">Session {change.session_id}</div>
-            {rows.length === 0 ? (
-              <p className="muted">No field diffs.</p>
-            ) : (
-              <ul className="diff-list">
-                {rows.map(({ key, label }) => (
-                  <li key={key}>
-                    <span className="diff-label">{label}</span>
-                    <span className="metric diff-before">
-                      {formatDiffValue(key, change.before[key])}
-                    </span>
-                    <span className="muted" aria-hidden="true">
-                      →
-                    </span>
-                    <span className="metric diff-after">
-                      {formatDiffValue(key, change.after[key])}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <div className="ramp-week" key={w.number} data-now={now}>
+            <div className="ramp-slot">
+              <b className="num" style={{ bottom: `calc(${height}% + 4px)` }}>
+                {formatKmShort(w.planned)}
+              </b>
+              <div style={{ height: `${height}%` }}>
+                <i style={{ height: `${w.planned ? (w.completed / w.planned) * 100 : 0}%` }} />
+              </div>
+            </div>
+            <span>
+              {weeks.length > 8 ? w.number : `Week ${w.number}`}
+              {now ? <small>, this week</small> : null}
+            </span>
           </div>
         );
       })}
@@ -154,422 +94,373 @@ function ProposalDiff({ proposal }: { proposal: AiProposal }) {
   );
 }
 
+function Calendar({
+  plan,
+  weeks,
+  position,
+}: {
+  plan: TrainingPlan;
+  weeks: Week[];
+  position: PlanPosition;
+}) {
+  const start = parseDay(plan.start_date);
+  const today = dayKey(new Date());
+  const loose = weeks.some((w) => w.sessions.some((s) => s.day_of_week == null));
+  const columns = [1, 2, 3, 4, 5, 6, 7, ...(loose ? [null] : [])];
+
+  return (
+    <table className="calendar">
+      <caption className="sr-only">{plan.name}, sessions by week and day</caption>
+      <colgroup>
+        <col className="week-col" />
+        {columns.map((d) => (
+          <col key={d ?? "any"} />
+        ))}
+      </colgroup>
+      <thead>
+        <tr>
+          <th scope="col">
+            <span className="sr-only">Week</span>
+          </th>
+          {columns.map((d) => (
+            <th scope="col" key={d ?? "any"}>
+              {d ? dayName(d) : "Any day"}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {weeks.map((week) => {
+          const monday = start ? addDays(startOfWeek(start), (week.number - 1) * 7) : null;
+          return (
+            <tr key={week.number}>
+              <th scope="row">
+                Week {week.number}
+                <small className="num">{formatKmShort(week.planned)}</small>
+                {position.phase === "active" && week.number === position.week ? (
+                  <small>
+                    <strong>This week</strong>
+                  </small>
+                ) : null}
+              </th>
+              {columns.map((d) => {
+                const sessions = week.sessions.filter((s) => s.day_of_week === d);
+                const date = monday && d ? addDays(monday, d - 1) : null;
+                const isToday = date != null && dayKey(date) === today;
+                const stamp = date ? `${isToday ? "Today, " : ""}${shortDate.format(date)}` : null;
+                if (!sessions.length) {
+                  return (
+                    <td key={d ?? "any"} data-state="rest" data-today={isToday}>
+                      {isToday ? <small>Today, rest</small> : null}
+                    </td>
+                  );
+                }
+                const done = sessions.every((s) => s.completed_activity_id != null);
+                const past = date != null && dayKey(date) < today;
+                return (
+                  <td
+                    key={d ?? "any"}
+                    data-state={done ? "done" : past ? "missed" : "planned"}
+                    data-today={isToday}
+                  >
+                    {stamp ? <small className="num">{stamp}</small> : null}
+                    {sessions.map((s) => (
+                      <Session key={s.id} session={s} past={past} />
+                    ))}
+                  </td>
+                );
+              })}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Session({ session: s, past }: { session: TrainingPlanSession; past: boolean }) {
+  return (
+    <>
+      <span className="session-km num">
+        {s.planned_distance_m != null
+          ? formatKmShort(s.planned_distance_m)
+          : formatDuration(s.planned_duration_s)}
+      </span>
+      <span className="session-focus" title={s.notes ?? undefined}>
+        {s.focus ?? "Session"}
+      </span>
+      <span className="session-foot">
+        {s.completed_activity_id != null ? (
+          <Link className="state" data-tone="good" to={`/activities/${s.completed_activity_id}`}>
+            <CheckIcon />
+            Done
+          </Link>
+        ) : past ? (
+          <span className="soft">Not run</span>
+        ) : (
+          <span className="soft">{s.zones}</span>
+        )}
+      </span>
+    </>
+  );
+}
+
+function sessionName(plan: TrainingPlan | null, id: number): string {
+  const s = plan?.sessions.find((x) => x.id === id);
+  if (!plan || !s) return "Session";
+  const date = sessionDate(plan, s);
+  return `Week ${s.week_number}, ${date ? `${dayName(s.day_of_week)} ${shortDate.format(date)}` : dayName(s.day_of_week)}`;
+}
+
+function Suggestion({
+  proposal: p,
+  plan,
+  busy,
+  working,
+  onAccept,
+  onReject,
+}: {
+  proposal: AiProposal;
+  plan: TrainingPlan | null;
+  busy: boolean;
+  working: boolean;
+  onAccept: () => void;
+  onReject: () => void;
+}) {
+  return (
+    <article className="suggestion">
+      <div>
+        <h3>{p.title}</h3>
+        <p>{p.reason}</p>
+        {p.evidence.length ? (
+          <div className="signals" role="group" aria-label="Evidence">
+            {p.evidence.map((e, i) => (
+              <div key={i} title={e.detail ?? undefined}>
+                {e.value != null ? <b className="num">{e.detail && typeof e.value === "number" ? e.detail : String(e.value)}</b> : null}
+                <span className="small">{e.label}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <div className="changes">
+        {p.proposed_changes.length === 0 ? <p className="soft">Advice only, no session changes.</p> : null}
+        {p.proposed_changes.map((change) => {
+          const rows = DIFF_FIELDS.filter(
+            ({ key }) =>
+              (change.before[key] !== undefined || change.after[key] !== undefined) &&
+              change.before[key] !== change.after[key],
+          );
+          return (
+            <div key={change.session_id}>
+              <strong>{sessionName(plan, change.session_id)}</strong>
+              <ul className="change-list num">
+                {rows.map(({ key, label }) => (
+                  <li key={key}>
+                    <span className="soft">{label}</span>
+                    <del>{formatDiffValue(key, change.before[key])}</del>
+                    <ins>{formatDiffValue(key, change.after[key])}</ins>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+      <div className="btn-row">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={onAccept}>
+          {working ? "Working…" : "Accept"}
+        </button>
+        <button type="button" className="btn" disabled={busy} onClick={onReject}>
+          Reject
+        </button>
+      </div>
+    </article>
+  );
+}
+
 export function TrainingPlanPage() {
-  const [plans, setPlans] = useState<TrainingPlan[]>([]);
-  const [proposals, setProposals] = useState<AiProposal[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [proposalError, setProposalError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
+  const loadPlans = useCallback(() => api.listTrainingPlans(), []);
+  const loadProposals = useCallback(() => api.listProposals(), []);
+  const plans = useLoad(loadPlans, "Could not load your plan.");
+  const proposals = useLoad(loadProposals, "Could not load coaching suggestions.");
   const [actingId, setActingId] = useState<number | null>(null);
-  const [openIds, setOpenIds] = useState<Set<string>>(new Set(["base"]));
+  const [generating, setGenerating] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
 
-  const loadPlans = useCallback(async () => {
-    const data = await api.listTrainingPlans();
-    setPlans(data.items);
-  }, []);
-
-  const loadProposals = useCallback(async () => {
-    const data = await api.listProposals();
-    setProposals(data.items);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        await Promise.all([loadPlans(), loadProposals()]);
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load plans");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadPlans, loadProposals]);
-
+  const items = plans.data?.items;
   const active = useMemo(
-    () => plans.find((p) => p.status === "active") ?? plans[0] ?? null,
-    [plans],
+    () => items?.find((p) => p.status === "active") ?? items?.[0] ?? null,
+    [items],
   );
-  const weeks = useMemo(() => (active ? aggregateWeeks(active) : []), [active]);
-  const currentWeek = weeks[0]?.week ?? 1;
-  const ramp = useMemo(() => {
-    if (!weeks.length) return FALLBACK_RAMP;
-    return weeks.map((w) => ({
-      week: w.week,
-      km: w.plannedDistance / 1000 || FALLBACK_RAMP[(w.week - 1) % FALLBACK_RAMP.length]?.km || 12,
-    }));
-  }, [weeks]);
+  const weeks = useMemo(() => (active ? groupWeeks(active) : []), [active]);
+  const position = useMemo(() => (active ? planPosition(active) : null), [active]);
+  const pending = (proposals.data?.items ?? []).filter((p) => p.status === "pending");
+  const accepted = (proposals.data?.items ?? []).filter((p) => p.status === "accepted");
 
-  const pending = useMemo(
-    () => proposals.filter((p) => p.status === "pending"),
-    [proposals],
-  );
-  const accepted = useMemo(
-    () => proposals.filter((p) => p.status === "accepted"),
-    [proposals],
-  );
-
-  function toggle(id: string) {
-    setOpenIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  async function act(id: number, work: () => Promise<unknown>, done: string, touchesPlan: boolean) {
+    setActingId(id);
+    try {
+      await work();
+      proposals.reload();
+      if (touchesPlan) plans.reload();
+      setToast({ text: done, tone: "good" });
+    } catch (err) {
+      setToast({ text: err instanceof Error ? err.message : "That did not work. Try again.", tone: "bad" });
+    } finally {
+      setActingId(null);
+    }
   }
 
-  async function onGenerate() {
+  async function generate() {
     setGenerating(true);
-    setProposalError(null);
     try {
-      await api.generateProposals();
-      await loadProposals();
+      const result = await api.generateProposals();
+      proposals.reload();
+      setToast({
+        text: result.created
+          ? `${result.created} new ${result.created === 1 ? "suggestion" : "suggestions"}.`
+          : "Nothing to change. The plan fits your recent training.",
+        tone: "good",
+      });
     } catch (err) {
-      setProposalError(err instanceof Error ? err.message : "Failed to generate proposals");
+      setToast({ text: err instanceof Error ? err.message : "Could not check your training.", tone: "bad" });
     } finally {
       setGenerating(false);
     }
   }
 
-  async function onAccept(id: number) {
-    setActingId(id);
-    setProposalError(null);
-    try {
-      await api.acceptProposal(id);
-      await Promise.all([loadProposals(), loadPlans()]);
-    } catch (err) {
-      setProposalError(err instanceof Error ? err.message : "Failed to accept proposal");
-    } finally {
-      setActingId(null);
-    }
-  }
-
-  async function onReject(id: number) {
-    setActingId(id);
-    setProposalError(null);
-    try {
-      await api.rejectProposal(id);
-      await loadProposals();
-    } catch (err) {
-      setProposalError(err instanceof Error ? err.message : "Failed to reject proposal");
-    } finally {
-      setActingId(null);
-    }
-  }
-
-  async function onUndo(id: number) {
-    setActingId(id);
-    setProposalError(null);
-    try {
-      await api.undoProposal(id);
-      await Promise.all([loadProposals(), loadPlans()]);
-    } catch (err) {
-      setProposalError(err instanceof Error ? err.message : "Failed to undo proposal");
-    } finally {
-      setActingId(null);
-    }
-  }
+  const title = !position
+    ? "Training plan"
+    : position.phase === "upcoming"
+      ? `Starts ${formatStart(active)}`
+      : position.phase === "finished"
+        ? "Plan complete"
+        : `Week ${position.week} of ${position.totalWeeks}`;
+  const from = parseDay(active?.start_date);
+  const to = parseDay(active?.end_date);
 
   return (
     <>
-      <section className="hero hero-plan" aria-label="Training plan hero">
-        <div className="hero-top">
-          <div>
-            <div className="display-metric">Week {currentWeek}</div>
-            <p className="hero-sub">
-              {active
-                ? `of a ${Math.max(weeks.length, 5)}-week rebuild${active.name ? ` · ${active.name}` : ""}`
-                : "of a five-week rebuild — seed a plan or import via JSON export tooling"}
+      <section className="field" aria-label="Training plan">
+        <div className="wrap">
+          <h1>{title}</h1>
+          {active ? (
+            <p className="lede">
+              {active.name}
+              {from && to ? `, ${shortDate.format(from)} to ${shortDate.format(to)}` : ""}.{" "}
+              {active.description ?? ""}
             </p>
-          </div>
-        </div>
-        <VolumeRamp
-          weeks={ramp}
-          currentWeek={currentWeek}
-          ariaLabel="Five-week volume ramp"
-        />
-      </section>
-
-      {loading ? <p className="muted">Loading…</p> : null}
-      {error ? (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      <section className="section">
-        <div className="section-title">
-          <h2>The rebuild, week by week</h2>
-          {active?.start_date ? (
-            <p className="muted">
-              {formatDate(active.start_date)} → {formatDate(active.end_date)}
+          ) : plans.data ? (
+            <p className="lede">
+              No plan yet. Plans are added on the server; as soon as one is active, its weeks appear
+              here.
             </p>
           ) : null}
+          {position && weeks.length ? <Ramp weeks={weeks} position={position} /> : null}
         </div>
-        <div className="table-wrap">
-          <table className="data">
-            <thead>
-              <tr>
-                <th scope="col">Week</th>
-                <th scope="col">Focus</th>
-                <th scope="col">Planned vs completed</th>
-                <th scope="col">Target zones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(weeks.length ? weeks : FALLBACK_RAMP.map((w) => ({
-                week: w.week,
-                focus: ["Aerobic rebuild"],
-                plannedDistance: w.km * 1000,
-                plannedDuration: w.km * 330,
-                zones: ["Z2"],
-                completed: 0,
-                total: 3,
-              }))).map((week) => {
-                const pct = week.total ? week.completed / week.total : 0;
-                return (
-                  <tr key={week.week}>
-                    <td className="metric">
-                      {week.week}
-                      {week.week === currentWeek ? <span className="now-pill">Now</span> : null}
-                    </td>
-                    <td>{week.focus[0] ?? "Aerobic rebuild"}</td>
-                    <td>
-                      <div className="metric">
-                        {formatKm(week.plannedDistance)} · {week.completed}/{week.total}
-                      </div>
-                      <div className="progress-bar" style={{ marginTop: "0.35rem" }}>
-                        <span
-                          style={{
-                            width: `${pct * 100}%`,
-                            background: "var(--mark-strength)",
-                          }}
-                        />
-                      </div>
-                    </td>
-                    <td>{[...new Set(week.zones)].join(", ") || "Z2"}</td>
-                  </tr>
-                );
-              })}
-              <tr>
-                <td>
-                  <strong>Total</strong>
-                </td>
-                <td className="muted">Rebuild block</td>
-                <td className="metric">
-                  {formatKm(weeks.reduce((s, w) => s + w.plannedDistance, 0) || 89000)}
-                </td>
-                <td className="muted">—</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        {active && active.sessions.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th scope="col">Week</th>
-                  <th scope="col">Day</th>
-                  <th scope="col">Focus</th>
-                  <th scope="col">Distance</th>
-                  <th scope="col">Duration</th>
-                  <th scope="col">Zones</th>
-                  <th scope="col">Done</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortPlanSessions(active.sessions).map((session) => (
-                  <tr key={session.id}>
-                    <td className="metric">{session.week_number}</td>
-                    <td>{dayName(session.day_of_week)}</td>
-                    <td>{session.focus ?? "—"}</td>
-                    <td className="metric">{formatKm(session.planned_distance_m)}</td>
-                    <td className="metric">{formatDuration(session.planned_duration_s)}</td>
-                    <td>{session.zones ?? "—"}</td>
-                    <td>{session.completed_activity_id ? "Yes" : "No"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
       </section>
 
-      <section className="section" aria-label="Coaching proposals">
-        <div className="section-title">
-          <div>
-            <h2>Coaching proposals</h2>
-            <p className="muted">Review before apply — nothing changes until you accept</p>
-          </div>
-          <button
-            type="button"
-            className="pill-btn pill-btn-primary"
-            onClick={() => void onGenerate()}
-            disabled={generating || actingId != null}
-          >
-            {generating ? "Checking…" : "Check for suggestions"}
-          </button>
-        </div>
+      <div className="wrap">
+        {plans.error ? <Problem message={plans.error} onRetry={plans.reload} /> : null}
 
-        {proposalError ? (
-          <p className="error-text" role="alert">
-            {proposalError}
-          </p>
-        ) : null}
-
-        {pending.length === 0 ? (
-          <p className="muted">No pending proposals. Run a check when you want fresh signals.</p>
-        ) : (
-          <div className="stack proposal-list">
-            {pending.map((proposal) => (
-              <article key={proposal.id} className="proposal-row">
-                <div className="row-between">
-                  <div>
-                    <h3 className="proposal-title">{proposal.title}</h3>
-                    <p className="muted">{proposal.reason}</p>
-                  </div>
-                  <span className="status-pill" data-state="pending">
-                    Pending
-                  </span>
-                </div>
-                <div className="pill-row" aria-label="Evidence">
-                  {proposal.evidence.map((item, idx) => (
-                    <span key={`${proposal.id}-ev-${idx}`} className="pill evidence-pill">
-                      {item.label}
-                      {item.value != null ? (
-                        <span className="metric"> · {String(item.value)}</span>
-                      ) : null}
-                    </span>
-                  ))}
-                </div>
-                <ProposalDiff proposal={proposal} />
-                <div className="pill-row">
-                  <button
-                    type="button"
-                    className="pill-btn pill-btn-primary"
-                    disabled={actingId != null}
-                    onClick={() => void onAccept(proposal.id)}
-                  >
-                    {actingId === proposal.id ? "Working…" : "Accept"}
-                  </button>
-                  <button
-                    type="button"
-                    className="pill-btn"
-                    disabled={actingId != null}
-                    onClick={() => void onReject(proposal.id)}
-                  >
-                    Reject
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-
-        {accepted.length > 0 ? (
-          <div className="stack">
-            <div className="section-title">
-              <h3>Recently accepted</h3>
+        <section className="band" aria-label="Coaching proposals">
+          <div className="band-head">
+            <div>
+              <h2>
+                {pending.length
+                  ? `${pending.length} coaching ${pending.length === 1 ? "suggestion" : "suggestions"}`
+                  : "Coaching suggestions"}
+              </h2>
+              <p className="soft">
+                {pending.length
+                  ? "Your plan changes only if you accept."
+                  : proposals.data
+                    ? "Nothing waiting. Check again after a few more runs."
+                    : "\u00a0"}
+              </p>
             </div>
-            {accepted.map((proposal) => (
-              <div key={proposal.id} className="proposal-row proposal-row-accepted">
-                <div className="row-between">
-                  <div>
-                    <div className="proposal-title">{proposal.title}</div>
-                    <p className="muted">
-                      Accepted
-                      {proposal.reviewed_at
-                        ? ` · ${formatDate(proposal.reviewed_at.slice(0, 10))}`
-                        : ""}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="pill-btn"
-                    disabled={actingId != null}
-                    onClick={() => void onUndo(proposal.id)}
-                  >
-                    {actingId === proposal.id ? "Working…" : "Undo"}
-                  </button>
-                </div>
-              </div>
-            ))}
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void generate()}
+              disabled={generating || actingId != null}
+            >
+              {generating ? "Checking…" : "Check for suggestions"}
+            </button>
           </div>
-        ) : null}
-      </section>
+          {proposals.error ? <Problem message={proposals.error} onRetry={proposals.reload} /> : null}
+          {pending.map((p) => (
+            <Suggestion
+              key={p.id}
+              proposal={p}
+              plan={active}
+              busy={actingId != null}
+              working={actingId === p.id}
+              onAccept={() => void act(p.id, () => api.acceptProposal(p.id), "Accepted. The plan is updated.", true)}
+              onReject={() => void act(p.id, () => api.rejectProposal(p.id), "Rejected. The plan stays as it was.", false)}
+            />
+          ))}
+          {accepted.map((p) => (
+            <div className="accepted" key={p.id}>
+              <p>
+                <strong>{p.title}</strong>{" "}
+                <span className="soft">
+                  accepted{p.reviewed_at ? ` ${formatDate(p.reviewed_at)}` : ""}
+                </span>
+              </p>
+              <button
+                type="button"
+                className="btn"
+                disabled={actingId != null}
+                onClick={() => void act(p.id, () => api.undoProposal(p.id), "Undone. The earlier sessions are back.", true)}
+              >
+                {actingId === p.id ? "Working…" : "Undo"}
+              </button>
+            </div>
+          ))}
+        </section>
 
-      <section className="section accordion">
-        <div className="section-title">
-          <h2>Then three races in 2027</h2>
-          <p className="muted">Expandable build blocks</p>
-        </div>
-        <div className="stack">
-          {RACE_BLOCKS.map((block) => {
-            const open = openIds.has(block.id);
-            return (
-              <div key={block.id} className="panel stack">
-                <button
-                  type="button"
-                  className="btn btn-ghost row-between"
-                  aria-expanded={open}
-                  onClick={() => toggle(block.id)}
-                >
-                  <span>{block.name}</span>
-                  <span className="muted">{open ? "Hide" : "Show"}</span>
-                </button>
-                {open ? (
-                  <div className="stack">
-                    <div
-                      className="progress-bar"
-                      aria-hidden="true"
-                      style={{ height: "0.7rem" }}
-                    >
-                      <span
-                        style={{
-                          width:
-                            block.id === "base"
-                              ? "25%"
-                              : block.id === "5k"
-                                ? "45%"
-                                : block.id === "10k"
-                                  ? "65%"
-                                  : "90%",
-                          background: "var(--mark-cycle)",
-                        }}
-                      />
-                    </div>
-                    <div className="grid-2">
-                      <div>
-                        <div className="kpi-label">Goal</div>
-                        <p>{block.goal}</p>
-                      </div>
-                      <div>
-                        <div className="kpi-label">Typical week</div>
-                        <p>{block.typical}</p>
-                      </div>
-                      <div>
-                        <div className="kpi-label">Target zones</div>
-                        <p>{block.zones}</p>
-                      </div>
-                      <div>
-                        <div className="kpi-label">Race details</div>
-                        <p>{block.race}</p>
-                      </div>
-                    </div>
-                  </div>
+        {active && position && weeks.length ? (
+          <section className="band" aria-label="Sessions">
+            <div className="band-head">
+              <h2>Every session</h2>
+              <p className="num">
+                {active.sessions.filter((s) => s.completed_activity_id != null).length} of{" "}
+                {active.sessions.length} done
+              </p>
+            </div>
+            <Calendar plan={active} weeks={weeks} position={position} />
+          </section>
+        ) : null}
+
+        <section className="band">
+          <div className="band-head">
+            <h2>The road to the 2027 half</h2>
+          </div>
+          <ol className="road" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {ROAD.map((leg) => (
+              <li key={leg.name} data-kind={leg.race ? "race" : undefined}>
+                <h3>{leg.name}</h3>
+                <p>{leg.goal}</p>
+                <p className="soft">{leg.week}</p>
+                {leg.race ? (
+                  <p>
+                    <strong>{leg.race}</strong>
+                  </p>
                 ) : null}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+      <Toast toast={toast} onClose={closeToast} />
     </>
   );
+}
+
+function formatStart(plan: TrainingPlan | null): string {
+  const start = parseDay(plan?.start_date);
+  return start ? shortDate.format(start) : "soon";
 }

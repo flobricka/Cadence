@@ -1,399 +1,421 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { ActivityDetail } from "../api/types";
+import { Problem } from "../components/Feedback";
 import { RouteMap } from "../components/RouteMap";
-import { StreamChart } from "../components/StreamChart";
+import { RunStrips } from "../components/RunStrips";
+import { PauseIcon, PlayIcon } from "../layout/icons";
 import { aerobicTeLabel } from "../lib/analytics";
 import {
-  formatDate,
   formatDuration,
   formatKm,
+  formatKmShort,
   formatPace,
+  isRun,
+  sportLabel,
+  stepsPerMinute,
 } from "../lib/format";
+import { readStream, ZONE_LIMITS, zoneShares, type RunSample } from "../lib/runStream";
+import { useLoad } from "../lib/useLoad";
 
 interface SplitRow {
   index: number;
   distance_m: number | null;
   duration_s: number | null;
-  pace_s_per_km: number | null;
-  avg_hr: number | null;
-  elevation_m: number | null;
-  cadence: number | null;
+  pace: number | null;
+  hr: number | null;
+  climb: number | null;
 }
 
-function zoneBreakdown(hr: Array<number | null | undefined>): number[] {
-  const zones: [number, number, number, number, number] = [0, 0, 0, 0, 0];
-  for (const value of hr) {
-    if (value == null || !Number.isFinite(value)) continue;
-    if (value < 120) zones[0] += 1;
-    else if (value < 140) zones[1] += 1;
-    else if (value < 155) zones[2] += 1;
-    else if (value < 170) zones[3] += 1;
-    else zones[4] += 1;
+const field = (split: Record<string, unknown>, ...keys: string[]): number | null => {
+  for (const key of keys) if (typeof split[key] === "number") return split[key] as number;
+  return null;
+};
+
+const longDate = new Intl.DateTimeFormat(undefined, {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+const ZONES = ["Easy", "Steady", "Moderate", "Hard", "Flat out"];
+const zoneFill = (i: number) =>
+  `color-mix(in srgb, var(--mark-ride) ${[22, 40, 60, 80, 100][i]}%, var(--ground))`;
+
+/** Mean pace over full kilometres only, weighted by distance. */
+function meanPace(rows: SplitRow[]): number | null {
+  let time = 0;
+  let km = 0;
+  for (const r of rows) {
+    if (r.pace == null) continue;
+    const d = (r.distance_m ?? 1000) / 1000;
+    time += r.pace * d;
+    km += d;
   }
-  const total = zones.reduce((s, v) => s + v, 0) || 1;
-  return zones.map((z) => z / total);
+  return km ? time / km : null;
 }
 
-export function ActivityDetailPage() {
-  const { id } = useParams();
-  const activityId = Number(id);
-  const [activity, setActivity] = useState<ActivityDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+function halvesTitle(rows: SplitRow[]): string {
+  const paced = rows.filter((r) => r.pace != null);
+  if (paced.length < 4) return "Lap by lap";
+  const mid = Math.floor(paced.length / 2);
+  const first = meanPace(paced.slice(0, mid));
+  const second = meanPace(paced.slice(mid));
+  if (first == null || second == null) return "Lap by lap";
+  const diff = Math.round(first - second);
+  if (Math.abs(diff) < 3) return "Even from start to finish";
+  return diff > 0
+    ? `Second half ${diff} s per km faster`
+    : `Second half ${-diff} s per km slower`;
+}
+
+/** Playback, scrubbing and hover all move the same sample index. */
+function Replay({ activity, samples }: { activity: ActivityDetail; samples: RunSample[] }) {
+  const last = samples.length - 1;
+  const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const frame = useRef(0);
+  const total = samples[last]?.s || 1;
 
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      if (!Number.isFinite(activityId)) {
-        setError("Invalid activity id");
-        setLoading(false);
-        return;
-      }
-      try {
-        const data = await api.getActivity(activityId);
-        if (!cancelled) setActivity(data);
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load activity");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      cancelled = true;
+    if (!playing) return;
+    // A whole activity plays in 15 to 40 seconds, whatever its length.
+    const speed = total / Math.min(40, Math.max(15, total / 120));
+    let clock = 0;
+    let at = 0;
+    let before: number | null = null;
+    setIndex((i) => {
+      at = i >= last ? 0 : i;
+      clock = samples[at]?.s ?? 0;
+      return at;
+    });
+    const tick = (now: number) => {
+      clock += before == null ? 0 : ((now - before) / 1000) * speed;
+      before = now;
+      while (at < last && (samples[at + 1]?.s ?? Infinity) <= clock) at += 1;
+      setIndex(at);
+      if (at >= last) setPlaying(false);
+      else frame.current = requestAnimationFrame(tick);
     };
-  }, [activityId]);
+    frame.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame.current);
+  }, [playing, samples, last, total]);
 
-  const splits: SplitRow[] = useMemo(() => {
-    const raw = activity?.stream?.splits ?? [];
-    return raw.map((split, index) => ({
-      index: index + 1,
-      distance_m: typeof split.distance_m === "number" ? split.distance_m : null,
-      duration_s: typeof split.duration_s === "number" ? split.duration_s : null,
-      pace_s_per_km: typeof split.pace_s_per_km === "number" ? split.pace_s_per_km : null,
-      avg_hr: typeof split.avg_hr === "number" ? split.avg_hr : null,
-      elevation_m:
-        typeof split.elevation_gain_m === "number"
-          ? split.elevation_gain_m
-          : typeof split.elevation_m === "number"
-            ? split.elevation_m
-            : null,
-      cadence: typeof split.avg_cadence === "number" ? split.avg_cadence : null,
-    }));
-  }, [activity]);
+  const pick = useCallback((i: number) => {
+    setPlaying(false);
+    setIndex(i);
+  }, []);
 
-  const avgPace =
-    activity?.avg_pace_s_per_km ??
-    (splits.length
-      ? splits.reduce((s, r) => s + (r.pace_s_per_km ?? 0), 0) /
-        Math.max(1, splits.filter((s) => s.pace_s_per_km != null).length)
-      : null);
-
-  const zones = useMemo(
-    () => zoneBreakdown(activity?.stream?.series?.hr ?? []),
-    [activity],
-  );
-
-  const highlights = useMemo(() => {
-    const withPace = splits.filter((s) => s.pace_s_per_km != null);
-    if (!withPace.length) {
-      return {
-        fastest: null as SplitRow | null,
-        slowest: null as SplitRow | null,
-        firstHalf: null as number | null,
-        secondHalf: null as number | null,
-      };
-    }
-    const fastest = withPace.reduce((a, b) =>
-      (a.pace_s_per_km ?? Infinity) <= (b.pace_s_per_km ?? Infinity) ? a : b,
-    );
-    const slowest = withPace.reduce((a, b) =>
-      (a.pace_s_per_km ?? 0) >= (b.pace_s_per_km ?? 0) ? a : b,
-    );
-    const mid = Math.ceil(withPace.length / 2);
-    const first = withPace.slice(0, mid);
-    const second = withPace.slice(mid);
-    const mean = (rows: SplitRow[]) =>
-      rows.reduce((s, r) => s + (r.pace_s_per_km ?? 0), 0) / Math.max(1, rows.length);
-    return {
-      fastest,
-      slowest,
-      firstHalf: mean(first),
-      secondHalf: second.length ? mean(second) : null,
-    };
-  }, [splits]);
-
-  const maxDiff = Math.max(
-    1,
-    ...splits.map((s) =>
-      s.pace_s_per_km != null && avgPace != null ? Math.abs(s.pace_s_per_km - avgPace) : 0,
-    ),
-  );
+  const now = samples[index];
+  const steps = stepsPerMinute(activity.sport, now?.cadence);
+  const run = isRun(activity.sport);
+  const hasRoute = samples.some((s) => s.lat != null);
 
   return (
     <>
-      <section className="hero hero-activity" aria-label="Activity hero">
-        <svg className="topo-lines" viewBox="0 0 800 400" aria-hidden="true">
-          {[40, 80, 120, 160, 200, 240, 280, 320].map((y) => (
-            <path
-              key={y}
-              d={`M0 ${y} Q 200 ${y - 18} 400 ${y} T 800 ${y}`}
-              fill="none"
-              stroke="#8CE3C0"
-              strokeWidth="1"
-            />
-          ))}
-        </svg>
-        <div className="hero-top" style={{ position: "relative" }}>
-          <div style={{ flex: 1, minWidth: "16rem" }}>
-            <p style={{ opacity: 0.8 }}>
-              <Link to="/activities">Activity</Link>
-              {" / "}
-              {activity ? formatDate(activity.start_time) : "…"}
-            </p>
-            <h1 style={{ marginTop: "0.35rem" }}>
-              {activity?.title ?? (loading ? "Loading…" : "Activity")}
-            </h1>
-            <div className="grid-2" style={{ marginTop: "1.25rem" }}>
-              <div>
-                <div className="kpi-label" style={{ color: "inherit", opacity: 0.75 }}>
-                  Distance
-                </div>
-                <div className="kpi-value metric" style={{ color: "inherit" }}>
-                  {formatKm(activity?.distance_m)}
-                </div>
-              </div>
-              <div>
-                <div className="kpi-label" style={{ color: "inherit", opacity: 0.75 }}>
-                  Duration
-                </div>
-                <div className="kpi-value metric" style={{ color: "inherit" }}>
-                  {formatDuration(activity?.duration_s)}
-                </div>
-              </div>
-              <div>
-                <div className="kpi-label" style={{ color: "inherit", opacity: 0.75 }}>
-                  Avg pace
-                </div>
-                <div className="kpi-value metric" style={{ color: "inherit" }}>
-                  {formatPace(activity?.avg_pace_s_per_km)}
-                </div>
-              </div>
-              <div>
-                <div className="kpi-label" style={{ color: "inherit", opacity: 0.75 }}>
-                  Avg / max HR
-                </div>
-                <div className="kpi-value metric" style={{ color: "inherit" }}>
-                  {activity?.avg_hr != null ? Math.round(activity.avg_hr) : "—"}
-                  {" / "}
-                  {activity?.max_hr != null ? Math.round(activity.max_hr) : "—"}
-                </div>
-              </div>
-              <div>
-                <div className="kpi-label" style={{ color: "inherit", opacity: 0.75 }}>
-                  Elevation gain
-                </div>
-                <div className="kpi-value metric" style={{ color: "inherit" }}>
-                  {activity?.elevation_gain_m != null
-                    ? `+${Math.round(activity.elevation_gain_m)} m`
-                    : "No GPS"}
-                </div>
-              </div>
-              <div>
-                <div className="kpi-label" style={{ color: "inherit", opacity: 0.75 }}>
-                  Cadence
-                </div>
-                <div className="kpi-value metric" style={{ color: "inherit" }}>
-                  {activity?.avg_cadence != null ? Math.round(activity.avg_cadence) : "—"}
-                </div>
-              </div>
-              <div>
-                <div className="kpi-label" style={{ color: "inherit", opacity: 0.75 }}>
-                  Aerobic TE
-                </div>
-                <div className="kpi-value metric" style={{ color: "inherit" }}>
-                  {aerobicTeLabel(activity?.raw_summary)}
-                </div>
-              </div>
-            </div>
-          </div>
-          <div style={{ flex: 1, minWidth: "16rem", position: "relative" }}>
-            <RouteMap stream={activity?.stream} />
-          </div>
+      <section className="field" aria-label="Activity">
+        <div className={hasRoute ? "wrap run-hero" : "wrap"}>
+          <Summary activity={activity} />
+          <RouteMap samples={samples} index={index} playing={playing} cadence={steps} />
         </div>
       </section>
 
-      {error ? (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      {activity ? (
-        <>
-          <section className="section">
-            <div className="panel stack">
-              <div className="section-title">
-                <h2>Faster as it went on</h2>
-                <p className="muted">Diverging pace + HR zones</p>
-              </div>
-              <StreamChart stream={activity.stream} avgPace={activity.avg_pace_s_per_km} />
+      <div className="player">
+        <div className="wrap">
+          <button type="button" className="btn btn-primary" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Pause" : "Replay"}>
+            {playing ? <PauseIcon /> : <PlayIcon />}
+            <span>{playing ? "Pause" : "Replay"}</span>
+          </button>
+          <div className="readout num">
+            <div>
+              <b>{((now?.d ?? 0) / 1000).toFixed(2)}</b>
+              <span>km</span>
             </div>
-          </section>
-
-          <section className="grid-2">
-            <div className="panel stack">
-              <div className="section-title">
-                <h2>Half the run was in zone 4</h2>
+            <div>
+              <b>{formatDuration(now?.s)}</b>
+              <span>elapsed</span>
+            </div>
+            {now?.pace != null ? (
+              <div>
+                <b>{formatPace(now.pace).replace("/km", "")}</b>
+                <span>per km</span>
               </div>
-              {["Z1", "Z2", "Z3", "Z4", "Z5"].map((label, i) => (
-                <div key={label}>
-                  <div className="row-between">
-                    <span>{label}</span>
-                    <span className="metric muted">{Math.round((zones[i] ?? 0) * 100)}%</span>
+            ) : null}
+            {now?.hr != null ? (
+              <div>
+                <b>{Math.round(now.hr)}</b>
+                <span>bpm</span>
+              </div>
+            ) : null}
+            {steps != null ? (
+              <div>
+                <b>{steps}</b>
+                <span>{run ? "steps a min" : "rpm"}</span>
+              </div>
+            ) : null}
+          </div>
+          <input
+            type="range"
+            className="scrub"
+            min={0}
+            max={last}
+            value={index}
+            onChange={(e) => pick(Number(e.target.value))}
+            aria-label="Point in the activity"
+            aria-valuetext={`${((now?.d ?? 0) / 1000).toFixed(2)} km, ${formatDuration(now?.s)}`}
+          />
+        </div>
+      </div>
+
+      <section className="wrap" style={{ paddingTop: 36 }} aria-label="Charts">
+        <RunStrips
+          samples={samples}
+          index={index}
+          avgPace={activity.avg_pace_s_per_km}
+          showPace
+          onIndex={pick}
+        />
+      </section>
+    </>
+  );
+}
+
+function Summary({ activity: a }: { activity: ActivityDetail }) {
+  const steps = stepsPerMinute(a.sport, a.avg_cadence);
+  const te = aerobicTeLabel(a.raw_summary);
+  const facts: Array<[string, string]> = [];
+  if (a.distance_m) facts.push(["Distance", formatKm(a.distance_m)]);
+  facts.push(["Time", formatDuration(a.duration_s)]);
+  if (a.avg_pace_s_per_km) facts.push(["Average pace", formatPace(a.avg_pace_s_per_km)]);
+  if (a.avg_hr != null) {
+    facts.push([
+      a.max_hr != null ? "Average / max bpm" : "Average bpm",
+      `${Math.round(a.avg_hr)}${a.max_hr != null ? ` / ${Math.round(a.max_hr)}` : ""}`,
+    ]);
+  }
+  if (a.elevation_gain_m != null) facts.push(["Climb", `${Math.round(a.elevation_gain_m)} m`]);
+  if (steps != null) facts.push([isRun(a.sport) ? "Steps a minute" : "Cadence", String(steps)]);
+  if (te !== "—") facts.push(["Aerobic training effect", te]);
+  if (a.calories != null && facts.length % 2 === 1) facts.push(["Calories", String(Math.round(a.calories))]);
+
+  return (
+    <div>
+      <Link className="back" to="/activities">
+        All activities
+      </Link>
+      <h1>{a.title ?? sportLabel(a.sport)}</h1>
+      <p className="lede">
+        {sportLabel(a.sport)}, {longDate.format(new Date(a.start_time))}
+      </p>
+      <dl className="facts">
+        {facts.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className="big">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+export function ActivityDetailPage() {
+  const activityId = Number(useParams().id);
+  const load = useCallback(
+    () =>
+      Number.isFinite(activityId)
+        ? api.getActivity(activityId)
+        : Promise.reject(new Error("That activity does not exist.")),
+    [activityId],
+  );
+  const { data: activity, error, reload } = useLoad(load, "Could not load this activity.");
+
+  const samples = useMemo(
+    () => (activity ? readStream(activity.stream, activity) : []),
+    [activity],
+  );
+  const zones = useMemo(() => zoneShares(activity?.stream?.series?.hr ?? []), [activity]);
+  const splits: SplitRow[] = useMemo(
+    () =>
+      (activity?.stream?.splits ?? []).map((split, i) => ({
+        index: i + 1,
+        distance_m: field(split, "distance_m"),
+        duration_s: field(split, "duration_s"),
+        pace: field(split, "pace_s_per_km"),
+        hr: field(split, "avg_hr"),
+        climb: field(split, "elevation_gain_m", "elevation_m"),
+      })),
+    [activity],
+  );
+
+  if (!activity) {
+    return (
+      <>
+        <section className="field" aria-label="Activity" aria-busy={!error}>
+          <div className="wrap" style={{ minHeight: 300 }}>
+            <Link className="back" to="/activities">
+              All activities
+            </Link>
+            <h1>{error ? "Activity not available" : "\u00a0"}</h1>
+          </div>
+        </section>
+        {error ? (
+          <div className="wrap">
+            <Problem message={error} onRetry={reload} />
+          </div>
+        ) : null}
+      </>
+    );
+  }
+
+  const average = meanPace(splits);
+  const maxDiff = Math.max(
+    5,
+    ...splits.map((s) => (s.pace != null && average != null ? Math.abs(s.pace - average) : 0)),
+  );
+  const paced = splits.filter((s) => s.pace != null && (s.distance_m ?? 1000) >= 400);
+  const fastest = paced.length > 1 ? paced.reduce((a, b) => (a.pace! <= b.pace! ? a : b)) : null;
+  const top = zones ? zones.indexOf(Math.max(...zones)) : 0;
+
+  return (
+    <>
+      {samples.length > 1 ? (
+        <Replay key={activity.id} activity={activity} samples={samples} />
+      ) : (
+        <section className="field" aria-label="Activity">
+          <div className="wrap">
+            <Summary activity={activity} />
+          </div>
+        </section>
+      )}
+
+      <div className="wrap">
+        {zones ? (
+          <section className="band" aria-label="Heart rate zones">
+            <h2>
+              {Math.round((zones[top] ?? 0) * 100)}% of the time in zone {top + 1}
+            </h2>
+            <div className="zones" aria-hidden="true">
+              {zones.map((z, i) =>
+                z > 0.002 ? <i key={i} style={{ flex: z, background: zoneFill(i) }} /> : null,
+              )}
+            </div>
+            <ul className="zone-list num">
+              {zones.map((z, i) => (
+                <li key={i} style={{ ["--zone" as string]: zoneFill(i) }}>
+                  <strong>
+                    <span className="hide-s">Zone </span>
+                    <span className="only-s">Z</span>
+                    {i + 1}
+                  </strong>
+                  <div>{Math.round(z * 100)}%</div>
+                  <div className="soft small hide-s">
+                    {ZONES[i]},{" "}
+                    {i === 0
+                      ? `under ${ZONE_LIMITS[0]}`
+                      : i === 4
+                        ? `${ZONE_LIMITS[3]} and up`
+                        : `${ZONE_LIMITS[i - 1]} to ${(ZONE_LIMITS[i] ?? 0) - 1}`}
                   </div>
-                  <div className="progress-bar" style={{ marginTop: "0.35rem" }}>
-                    <span
-                      style={{
-                        width: `${(zones[i] ?? 0) * 100}%`,
-                        background: "var(--mark-cycle)",
-                      }}
-                    />
-                  </div>
-                </div>
+                </li>
               ))}
-            </div>
-            <div className="panel grid-2">
-              <div className="kpi">
-                <div className="kpi-label">Fastest km</div>
-                <div className="kpi-value metric">
-                  {highlights.fastest
-                    ? formatPace(highlights.fastest.pace_s_per_km)
-                    : "Unavailable"}
-                </div>
-              </div>
-              <div className="kpi">
-                <div className="kpi-label">Slowest km</div>
-                <div className="kpi-value metric">
-                  {highlights.slowest
-                    ? formatPace(highlights.slowest.pace_s_per_km)
-                    : "Unavailable"}
-                </div>
-              </div>
-              <div className="kpi">
-                <div className="kpi-label">First half</div>
-                <div className="kpi-value metric">{formatPace(highlights.firstHalf)}</div>
-              </div>
-              <div className="kpi">
-                <div className="kpi-label">Second half</div>
-                <div className="kpi-value metric">{formatPace(highlights.secondHalf)}</div>
-              </div>
-            </div>
+            </ul>
           </section>
+        ) : null}
 
-          <section className="section">
-            <div className="section-title">
-              <h2>Kilometre splits</h2>
+        {splits.length > 0 ? (
+          <section className="band" aria-label="Splits">
+            <div className="band-head">
+              <div>
+                <h2>{halvesTitle(splits)}</h2>
+                <p className="soft num">
+                  Bars show each lap against the average of {formatPace(average)}.
+                  {fastest ? ` Quickest: lap ${fastest.index}, ${formatPace(fastest.pace)}.` : ""}
+                </p>
+              </div>
+              <div className="legend">
+                <span>
+                  <i style={{ background: "var(--mark-ride)" }} />
+                  Slower
+                </span>
+                <span>
+                  <i style={{ background: "var(--mark-run)" }} />
+                  Faster
+                </span>
+              </div>
             </div>
-            <div className="table-wrap">
-              <table className="data">
-                <thead>
-                  <tr>
-                    <th scope="col">Km</th>
-                    <th scope="col">Pace</th>
-                    <th scope="col">Slower or faster</th>
-                    <th scope="col">Diff (s)</th>
-                    <th scope="col">Avg HR</th>
-                    <th scope="col">Gain (m)</th>
-                    <th scope="col">Cadence</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {splits.map((split) => {
-                    const diff =
-                      split.pace_s_per_km != null && avgPace != null
-                        ? split.pace_s_per_km - avgPace
-                        : null;
-                    const widthPct =
-                      diff != null ? Math.min(100, (Math.abs(diff) / maxDiff) * 100) : 0;
-                    return (
-                      <tr key={split.index}>
-                        <td className="metric">{split.index}</td>
-                        <td className="metric">{formatPace(split.pace_s_per_km)}</td>
-                        <td>
-                          <div
+            <table className="data">
+              <thead>
+                <tr>
+                  <th scope="col">Lap</th>
+                  <th scope="col" className="hide-s">
+                    Distance
+                  </th>
+                  <th scope="col">Pace</th>
+                  <th scope="col">Against average</th>
+                  <th scope="col" className="right">
+                    Heart rate
+                  </th>
+                  <th scope="col" className="right hide-s">
+                    Climb
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {splits.map((split) => {
+                  const diff = split.pace != null && average != null ? average - split.pace : 0;
+                  const w = (Math.abs(diff) / maxDiff) * 50;
+                  return (
+                    <tr key={split.index}>
+                      <th scope="row">{split.index}</th>
+                      <td className="hide-s">{formatKmShort(split.distance_m)}</td>
+                      <td>
+                        <strong>{formatPace(split.pace)}</strong>
+                      </td>
+                      <td>
+                        <div className="diverge">
+                          <i
                             style={{
-                              position: "relative",
-                              height: "0.55rem",
-                              background: "var(--surface-subtle)",
-                              borderRadius: 999,
+                              left: diff > 0 ? "50%" : `${50 - w}%`,
+                              width: `${w}%`,
+                              background: diff > 0 ? "var(--mark-run)" : "var(--mark-ride)",
+                              borderRadius: diff > 0 ? "0 3px 3px 0" : "3px 0 0 3px",
                             }}
-                          >
-                            <span
-                              style={{
-                                position: "absolute",
-                                top: 0,
-                                bottom: 0,
-                                left: diff != null && diff < 0 ? `calc(50% - ${widthPct / 2}%)` : "50%",
-                                width: `${widthPct / 2}%`,
-                                borderRadius: 999,
-                                background: diff != null && diff < 0 ? "var(--mark-run)" : "var(--mark-coral)",
-                              }}
-                            />
-                          </div>
-                        </td>
-                        <td className="metric">
-                          {diff == null
-                            ? "—"
-                            : `${diff > 0 ? "+" : diff < 0 ? "−" : ""}${Math.abs(Math.round(diff))}`}
-                        </td>
-                        <td className="metric">
-                          {split.avg_hr != null ? Math.round(split.avg_hr) : "—"}
-                        </td>
-                        <td className="metric">
-                          {split.elevation_m != null ? Math.round(split.elevation_m) : "—"}
-                        </td>
-                        <td className="metric">
-                          {split.cadence != null ? Math.round(split.cadence) : "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  <tr>
-                    <td>
-                      <strong>All</strong>
-                    </td>
-                    <td className="metric">{formatPace(avgPace)}</td>
-                    <td className="muted">Summary</td>
-                    <td className="metric">0</td>
-                    <td className="metric">
-                      {activity.avg_hr != null ? Math.round(activity.avg_hr) : "—"}
-                    </td>
-                    <td className="metric">
-                      {activity.elevation_gain_m != null
-                        ? Math.round(activity.elevation_gain_m)
-                        : "—"}
-                    </td>
-                    <td className="metric">
-                      {activity.avg_cadence != null ? Math.round(activity.avg_cadence) : "—"}
-                    </td>
-                  </tr>
-                  {splits.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="muted">
-                        No lap splits attached. Upload a FIT file to enrich this activity.
+                          />
+                          <span className="sr-only">
+                            {Math.abs(Math.round(diff))} seconds {diff > 0 ? "faster" : "slower"}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="right">{split.hr != null ? Math.round(split.hr) : "—"}</td>
+                      <td className="right hide-s">
+                        {split.climb != null ? `${Math.round(split.climb)} m` : "—"}
                       </td>
                     </tr>
-                  ) : null}
-                </tbody>
-              </table>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        ) : null}
+
+        {samples.length < 2 && splits.length === 0 && isRun(activity.sport) ? (
+          <section className="band">
+            <div className="empty">
+              <h3>No recording for this one</h3>
+              <p>Add its FIT file to see the route, pace, heart rate and splits.</p>
+              <Link className="btn" to="/sync">
+                Add a FIT file
+              </Link>
             </div>
           </section>
-        </>
-      ) : null}
+        ) : null}
+      </div>
     </>
   );
 }

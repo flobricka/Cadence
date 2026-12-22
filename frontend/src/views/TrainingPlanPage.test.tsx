@@ -153,14 +153,37 @@ describe("TrainingPlanPage proposals", () => {
   it("loads proposals and shows pending diffs", async () => {
     renderPage();
     const section = await screen.findByLabelText("Coaching proposals");
-    expect(within(section).getByRole("heading", { name: "Coaching proposals" })).toBeInTheDocument();
+    expect(within(section).getByRole("heading", { name: "1 coaching suggestion" })).toBeInTheDocument();
     expect(within(section).getByText("Temper the volume spike")).toBeInTheDocument();
     expect(within(section).getByLabelText("Evidence")).toHaveTextContent("Weekly volume jump");
-    expect(within(section).getByText("8.00 km")).toBeInTheDocument();
-    expect(within(section).getByText("6.80 km")).toBeInTheDocument();
+    expect(within(section).getByText("8 km")).toBeInTheDocument();
+    expect(within(section).getByText("6.8 km")).toBeInTheDocument();
     expect(within(section).getByRole("button", { name: "Accept" })).toBeInTheDocument();
     expect(within(section).getByRole("button", { name: "Reject" })).toBeInTheDocument();
     expect(within(section).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("opens on the calendar's current week, not always the first", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2025, 9, 22, 9) });
+    try {
+      apiMock.listTrainingPlans.mockResolvedValue({
+        items: [
+          {
+            ...basePlan,
+            sessions: [1, 2, 3, 4, 5].map((week) => ({
+              ...basePlan.sessions[0]!,
+              id: week,
+              week_number: week,
+            })),
+          },
+        ],
+        total: 1,
+      });
+      renderPage();
+      expect(await screen.findByRole("heading", { name: "Week 3 of 5" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("generates suggestions on click", async () => {
@@ -170,7 +193,7 @@ describe("TrainingPlanPage proposals", () => {
       .mockResolvedValueOnce({ items: [pendingProposal], total: 1 });
 
     renderPage();
-    expect(await screen.findByText(/No pending proposals/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing waiting/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Check for suggestions" }));
     await waitFor(() => expect(apiMock.generateProposals).toHaveBeenCalledTimes(1));
@@ -245,7 +268,7 @@ describe("TrainingPlanPage proposals", () => {
 
     await waitFor(() => expect(apiMock.rejectProposal).toHaveBeenCalledWith(42));
     expect(apiMock.acceptProposal).not.toHaveBeenCalled();
-    expect(await screen.findByText(/No pending proposals/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing waiting/i)).toBeInTheDocument();
   });
 
   it("undos an accepted proposal and refreshes the plan", async () => {
@@ -257,7 +280,7 @@ describe("TrainingPlanPage proposals", () => {
 
     renderPage();
     const undo = await screen.findByRole("button", { name: "Undo" });
-    const row = undo.closest(".proposal-row");
+    const row = undo.closest(".accepted");
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText(/Dial back for elevated fatigue/i)).toBeInTheDocument();
 

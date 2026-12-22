@@ -1,37 +1,34 @@
 import { useEffect, useState } from "react";
 
-import { initTheme, toggleTheme, type ThemeMode } from "../lib/theme";
+import { applyTheme, initTheme, toggleTheme, type ThemeMode } from "../lib/theme";
+import { MoonIcon, SunIcon } from "./icons";
 
-export function ThemeToggle({ variant = "rail" }: { variant?: "rail" | "segmented" }) {
+const CHANGED = "cadence:theme";
+
+export function ThemeToggle({ variant = "icon" }: { variant?: "icon" | "choice" }) {
   const [mode, setMode] = useState<ThemeMode>("light");
 
+  // The header and the settings page both show a toggle; keep them in step.
   useEffect(() => {
-    setMode(initTheme());
+    const refresh = () => setMode(initTheme());
+    refresh();
+    window.addEventListener(CHANGED, refresh);
+    return () => window.removeEventListener(CHANGED, refresh);
   }, []);
 
-  if (variant === "segmented") {
+  function choose(next: ThemeMode) {
+    applyTheme(next);
+    setMode(next);
+    window.dispatchEvent(new Event(CHANGED));
+  }
+
+  if (variant === "choice") {
     return (
-      <div className="segmented" role="group" aria-label="Appearance">
-        <button
-          type="button"
-          aria-pressed={mode === "light"}
-          onClick={() => {
-            setMode("light");
-            document.documentElement.setAttribute("data-theme", "light");
-            localStorage.setItem("cadence-theme", "light");
-          }}
-        >
+      <div className="choice" role="group" aria-label="Appearance">
+        <button type="button" aria-pressed={mode === "light"} onClick={() => choose("light")}>
           Light
         </button>
-        <button
-          type="button"
-          aria-pressed={mode === "dark"}
-          onClick={() => {
-            setMode("dark");
-            document.documentElement.setAttribute("data-theme", "dark");
-            localStorage.setItem("cadence-theme", "dark");
-          }}
-        >
+        <button type="button" aria-pressed={mode === "dark"} onClick={() => choose("dark")}>
           Dark
         </button>
       </div>
@@ -39,22 +36,16 @@ export function ThemeToggle({ variant = "rail" }: { variant?: "rail" | "segmente
   }
 
   const label = mode === "dark" ? "Use light mode" : "Use dark mode";
-
   return (
     <button
       type="button"
-      className="pill"
-      style={{
-        background: "color-mix(in srgb, #ffffff 12%, transparent)",
-        color: "var(--rail-text)",
-        borderColor: "color-mix(in srgb, #ffffff 22%, transparent)",
-        width: "100%",
-      }}
-      onClick={() => setMode((prev) => toggleTheme(prev))}
+      className="icon-btn"
+      onClick={() => choose(toggleTheme(mode))}
       aria-label={label}
+      title={label}
       aria-pressed={mode === "dark"}
     >
-      {label}
+      {mode === "dark" ? <SunIcon /> : <MoonIcon />}
     </button>
   );
 }

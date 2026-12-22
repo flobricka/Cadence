@@ -69,14 +69,36 @@ export function dayName(dayOfWeek: number | null | undefined): string {
 
 export function sportLabel(sport: string): string {
   if (!sport) return "Unknown";
-  return sport.charAt(0).toUpperCase() + sport.slice(1);
+  const words = sport.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function markForSport(sport: string): string {
-  const normalized = sport.toLowerCase();
-  if (normalized.includes("cycl") || normalized.includes("bike")) return "var(--mark-cycle)";
-  if (normalized.includes("strength") || normalized.includes("weight")) {
-    return "var(--mark-strength)";
-  }
-  return "var(--mark-run)";
+  const s = sport.toLowerCase();
+  if (s.includes("cycl") || s.includes("bike")) return "var(--mark-ride)";
+  return isRun(s) ? "var(--mark-run)" : "var(--mark-other)";
+}
+
+/** Distance without trailing zeros: 8 km, 6.8 km, 21.1 km. */
+export function formatKmShort(meters: number | null | undefined): string {
+  if (meters == null || Number.isNaN(meters)) return "—";
+  return `${(meters / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} km`;
+}
+
+/** Whole hours and minutes: 1 h 12, 48 min. */
+export function formatTimeSpent(seconds: number | null | undefined): string {
+  if (seconds == null || Number.isNaN(seconds) || seconds < 0) return "—";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+}
+
+export function isRun(sport: string): boolean {
+  return /run|trail|treadmill/.test(sport.toLowerCase());
+}
+
+/** Garmin counts one foot when running; runners count both. */
+export function stepsPerMinute(sport: string, cadence: number | null | undefined): number | null {
+  if (cadence == null || !Number.isFinite(cadence) || cadence <= 0) return null;
+  return Math.round(isRun(sport) && cadence < 120 ? cadence * 2 : cadence);
 }
