@@ -1,4 +1,4 @@
-"""Deduplicating activity upsert (garmin_activity_id, then start_time+distance)."""
+"""Deduplicating activity upsert (garmin_activity_id, then start_time+distance+sport)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.models.activity import Activity, ActivityStream
+from app.services.parsing import sports_compatible
 
 
 @dataclass
@@ -52,6 +53,23 @@ def _ensure_aware(dt: datetime) -> datetime:
     return dt
 
 
+def distance_tolerance_meters(distance_m: float, base_tol: float) -> float:
+    """Absolute floor plus 1% of distance (covers CSV km rounding vs FIT meters)."""
+    return max(base_tol, abs(distance_m) * 0.01)
+
+
+def _candidate_score(
+    existing: Activity,
+    *,
+    start: datetime,
+    distance_m: float,
+) -> tuple[float, float]:
+    existing_start = _ensure_aware(existing.start_time)
+    time_delta = abs((existing_start - start).total_seconds())
+    dist_delta = abs((existing.distance_m or 0.0) - distance_m)
+    return (time_delta, dist_delta)
+
+
 async def find_existing(
     session: AsyncSession,
     payload: ActivityPayload,
@@ -71,8 +89,13 @@ async def find_existing(
         return None
 
     start = _ensure_aware(payload.start_time)
+    distance_m = float(payload.distance_m)
     tol = timedelta(seconds=settings.dedup_time_tolerance_seconds)
-    dist_tol = settings.dedup_distance_tolerance_meters
+    dist_tol = distance_tolerance_meters(
+        distance_m,
+        settings.dedup_distance_tolerance_meters,
+    )
+    # Widen SQL window slightly; final distance check uses the same tolerance.
     by_time_dist = await session.execute(
         select(Activity)
         .options(selectinload(Activity.stream))
@@ -81,18 +104,49 @@ async def find_existing(
                 Activity.start_time >= start - tol,
                 Activity.start_time <= start + tol,
                 Activity.distance_m.is_not(None),
-                Activity.distance_m >= payload.distance_m - dist_tol,
-                Activity.distance_m <= payload.distance_m + dist_tol,
+                Activity.distance_m >= distance_m - dist_tol,
+                Activity.distance_m <= distance_m + dist_tol,
             )
         )
         .order_by(Activity.id.asc())
-        .limit(1)
     )
-    return by_time_dist.scalar_one_or_none()
+    candidates = list(by_time_dist.scalars().all())
+    if not candidates:
+        return None
+
+    compatible: list[Activity] = []
+    for existing in candidates:
+        # Never merge two rows that already carry distinct Garmin activity ids.
+        if (
+            payload.garmin_activity_id
+            and existing.garmin_activity_id
+            and payload.garmin_activity_id != existing.garmin_activity_id
+        ):
+            continue
+        if not sports_compatible(payload.sport, existing.sport):
+            continue
+        existing_distance = existing.distance_m
+        if existing_distance is None:
+            continue
+        if abs(existing_distance - distance_m) > dist_tol:
+            continue
+        compatible.append(existing)
+
+    if not compatible:
+        return None
+
+    return min(
+        compatible,
+        key=lambda a: _candidate_score(a, start=start, distance_m=distance_m),
+    )
 
 
 def _merge_fields(existing: Activity, payload: ActivityPayload) -> bool:
-    """Merge richer payload into existing row. Returns True if upgraded (streams added)."""
+    """Merge richer payload into existing row. Returns True if upgraded (streams added).
+
+    FIT/API payloads may overwrite scalars and attach streams. CSV payloads only fill
+    nulls and never clobber FIT-sourced fields, streams, or garmin_activity_id.
+    """
     upgraded = False
     scalar_fields = (
         "sport",
@@ -112,13 +166,14 @@ def _merge_fields(existing: Activity, payload: ActivityPayload) -> bool:
         "calories",
         "notes",
     )
+    richer_source = payload.source == "fit"
     for field in scalar_fields:
         new_val = getattr(payload, field)
         old_val = getattr(existing, field)
         if new_val is None:
             continue
-        # Prefer non-null / richer FIT values over sparse CSV
-        if old_val is None or payload.source == "fit":
+        # Prefer non-null / richer FIT values over sparse CSV; never downgrade FIT→CSV.
+        if old_val is None or richer_source:
             setattr(existing, field, new_val)
 
     if payload.garmin_activity_id and not existing.garmin_activity_id:
@@ -130,14 +185,14 @@ def _merge_fields(existing: Activity, payload: ActivityPayload) -> bool:
             **payload.raw_summary,
         }
 
-    # Source preference: once we have fit, keep fit; csv stays csv until upgraded
-    if payload.source == "fit":
+    # Source preference: once we have fit, keep fit; csv stays csv until upgraded.
+    if richer_source:
         if existing.source != "fit":
             upgraded = True
         existing.source = "fit"
 
     has_stream_payload = bool(payload.splits or payload.series)
-    if has_stream_payload:
+    if has_stream_payload and richer_source:
         if existing.stream is None:
             existing.stream = ActivityStream(
                 splits=payload.splits,

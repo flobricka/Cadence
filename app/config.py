@@ -54,9 +54,10 @@ class Settings(BaseSettings):
     target_10k_seconds: int = 2400
     target_hm_seconds: int = 5400
 
-    # Dedup tolerance: CSV vs FIT matching on (start_time, distance)
-    dedup_time_tolerance_seconds: int = 90
-    dedup_distance_tolerance_meters: float = 100.0
+    # Dedup tolerance: CSV vs FIT/API matching on (start_time, distance, sport family).
+    # Time covers second-level CSV rounding; distance floor pairs with 1% relative tol.
+    dedup_time_tolerance_seconds: int = 120
+    dedup_distance_tolerance_meters: float = 50.0
 
     backup_retention_days: int = 14
 

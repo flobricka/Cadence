@@ -92,3 +92,131 @@ async def test_prs_endpoint(auth_client: AsyncClient, db_session: AsyncSession) 
     assert body["targets"]["5K"] == 1140
     labels = [e["label"] for e in body["efforts"]]
     assert labels == ["5K", "10K", "Half Marathon"]
+
+
+@pytest.mark.asyncio
+async def test_non_running_activities_do_not_set_race_prs(
+    db_session: AsyncSession,
+) -> None:
+    """Fast bike/swim efforts near race distances must not become running PRs."""
+    rows = [
+        Activity(
+            sport="running",
+            title="Honest 5K",
+            start_time=datetime(2024, 3, 1, 8, 0, tzinfo=UTC),
+            distance_m=5000,
+            duration_s=20 * 60,
+            elevation_gain_m=20,
+            source="csv",
+            has_streams=False,
+        ),
+        Activity(
+            sport="cycling",
+            title="Fast 5 km ride",
+            start_time=datetime(2024, 3, 2, 8, 0, tzinfo=UTC),
+            distance_m=5000,
+            duration_s=8 * 60,  # would crush the running PR if included
+            elevation_gain_m=10,
+            source="csv",
+            has_streams=False,
+        ),
+        Activity(
+            sport="indoor_cycling",
+            title="Fast 10 km spin",
+            start_time=datetime(2024, 3, 3, 8, 0, tzinfo=UTC),
+            distance_m=10000,
+            duration_s=15 * 60,
+            elevation_gain_m=5,
+            source="fit",
+            has_streams=False,
+        ),
+        Activity(
+            sport="swimming",
+            title="Open water HM distance",
+            start_time=datetime(2024, 3, 4, 8, 0, tzinfo=UTC),
+            distance_m=21100,
+            duration_s=30 * 60,
+            elevation_gain_m=0,
+            source="csv",
+            has_streams=False,
+        ),
+        Activity(
+            sport="walking",
+            title="Long walk",
+            start_time=datetime(2024, 3, 5, 8, 0, tzinfo=UTC),
+            distance_m=25000,
+            duration_s=5 * 3600,
+            elevation_gain_m=900,
+            source="csv",
+            has_streams=False,
+        ),
+    ]
+    db_session.add_all(rows)
+    await db_session.commit()
+
+    report = await compute_prs(db_session)
+    by_label = {e.label: e for e in report.efforts}
+
+    assert by_label["5K"].best_time_s == pytest.approx(20 * 60)
+    assert by_label["10K"].best_time_s is None
+    assert by_label["Half Marathon"].best_time_s is None
+    assert report.longest_run.distance_m == pytest.approx(5000)
+    assert report.biggest_climb.best_time_s == pytest.approx(20)
+
+
+@pytest.mark.asyncio
+async def test_running_variants_still_count_for_prs(db_session: AsyncSession) -> None:
+    """Trail / treadmill / indoor / track running must still set race benchmarks."""
+    rows = [
+        Activity(
+            sport="trail_running",
+            title="Trail 5K",
+            start_time=datetime(2024, 4, 1, 7, 0, tzinfo=UTC),
+            distance_m=5010,
+            duration_s=19 * 60,
+            elevation_gain_m=120,
+            source="csv",
+            has_streams=False,
+        ),
+        Activity(
+            sport="treadmill_running",
+            title="Treadmill 10K",
+            start_time=datetime(2024, 4, 2, 7, 0, tzinfo=UTC),
+            distance_m=10005,
+            duration_s=42 * 60,
+            elevation_gain_m=0,
+            source="fit",
+            has_streams=False,
+        ),
+        Activity(
+            sport="indoor_running",
+            title="Indoor HM",
+            start_time=datetime(2024, 4, 3, 7, 0, tzinfo=UTC),
+            distance_m=21100,
+            duration_s=1 * 3600 + 40 * 60,
+            elevation_gain_m=50,
+            source="csv",
+            has_streams=False,
+        ),
+        Activity(
+            sport="track_running",
+            title="Track long",
+            start_time=datetime(2024, 4, 4, 7, 0, tzinfo=UTC),
+            distance_m=22000,
+            duration_s=1 * 3600 + 45 * 60,
+            elevation_gain_m=10,
+            source="fit",
+            has_streams=False,
+        ),
+    ]
+    db_session.add_all(rows)
+    await db_session.commit()
+
+    report = await compute_prs(db_session)
+    by_label = {e.label: e for e in report.efforts}
+
+    assert by_label["5K"].best_time_s == pytest.approx(19 * 60)
+    assert by_label["10K"].best_time_s == pytest.approx(42 * 60)
+    assert by_label["Half Marathon"].best_time_s == pytest.approx(6000)
+    assert report.longest_run.distance_m == pytest.approx(22000)
+    assert report.biggest_climb.best_time_s == pytest.approx(120)

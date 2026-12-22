@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.activity_upsert import ActivityPayload, UpsertResult, upsert_activity
 from app.services.parsing import (
+    is_placeholder,
     normalize_sport,
     parse_datetime,
     parse_distance_meters,
@@ -92,9 +93,8 @@ def row_to_payload(row: dict[str, str]) -> ActivityPayload | None:
     if avg_pace is None and distance_m and duration_s and distance_m > 0:
         avg_pace = duration_s / (distance_m / 1000.0)
 
-    garmin_id = row.get("garmin_activity_id")
-    if garmin_id is not None:
-        garmin_id = garmin_id.strip() or None
+    garmin_raw = row.get("garmin_activity_id")
+    garmin_id = None if is_placeholder(garmin_raw) else str(garmin_raw).strip()
 
     return ActivityPayload(
         garmin_activity_id=garmin_id,
