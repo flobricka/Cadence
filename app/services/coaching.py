@@ -23,6 +23,7 @@ from app.schemas.coaching import (
     AiProposalCreate,
     ProposedSessionChange,
 )
+from app.services.parsing import is_running_sport
 
 VOLUME_JUMP_THRESHOLD = 0.20
 FATIGUE_HRV_DROP = 0.15
@@ -214,7 +215,7 @@ def _week_volume_m(activities: list[Activity], start: datetime, end: datetime) -
 
 
 def _is_running(activity: Activity) -> bool:
-    return activity.sport.lower() in {"running", "run", "trail_running", "treadmill_running"}
+    return is_running_sport(activity.sport)
 
 
 def _near_5k(activity: Activity) -> bool:

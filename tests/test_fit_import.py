@@ -138,3 +138,163 @@ async def test_fit_import_via_api(auth_client: AsyncClient) -> None:
     assert detail.status_code == 200
     assert detail.json()["has_streams"] is True
     assert detail.json()["stream"]["series"] is not None
+
+
+@pytest.mark.asyncio
+async def test_csv_then_fit_tolerant_match_without_activity_id(
+    db_session: AsyncSession,
+) -> None:
+    """CSV rounded km + start skew + missing id still upgrades from FIT/API."""
+    # CSV: 10.01 km → 10010 m, start 07:30:00, no Activity ID
+    csv = (
+        "Activity Type,Date,Title,Distance,Time,Avg HR\n"
+        "Running,2024-10-01 07:30:00,Tempo 10K,10.01,0:42:00,152\n"
+    )
+    csv_summary = await import_garmin_csv(db_session, csv)
+    await db_session.commit()
+    assert csv_summary.created == 1
+
+    # FIT/API: precise 10014 m, start skewed by 45s, carries garmin_activity_id
+    blob = build_fit(
+        start=datetime(2024, 10, 1, 7, 30, 45, tzinfo=UTC),
+        distance_m=10014.0,
+        duration_s=2510.0,
+        activity_id=None,
+    )
+    fit_summary, result = await import_fit_file(
+        db_session, blob, garmin_activity_id="55501"
+    )
+    await db_session.commit()
+
+    assert fit_summary.created == 0
+    assert fit_summary.updated == 1
+    assert fit_summary.upgraded == 1
+
+    count = (await db_session.execute(select(func.count()).select_from(Activity))).scalar_one()
+    assert count == 1
+
+    activity = (
+        await db_session.execute(
+            select(Activity)
+            .options(selectinload(Activity.stream))
+            .where(Activity.id == result.activity.id)
+        )
+    ).scalar_one()
+    assert activity.garmin_activity_id == "55501"
+    assert activity.source == "fit"
+    assert activity.has_streams is True
+    assert activity.distance_m == pytest.approx(10014.0)
+    assert activity.stream is not None
+    assert activity.stream.series is not None
+
+
+@pytest.mark.asyncio
+async def test_fit_then_csv_does_not_duplicate_or_downgrade(
+    db_session: AsyncSession,
+) -> None:
+    """API/FIT first, then coarser CSV of the same run must not clobber rich fields."""
+    blob = build_fit(
+        start=datetime(2024, 10, 2, 6, 0, 30, tzinfo=UTC),
+        distance_m=10014.0,
+        duration_s=2500.0,
+        activity_id=None,
+    )
+    fit_summary, fit_result = await import_fit_file(
+        db_session, blob, garmin_activity_id="55502"
+    )
+    await db_session.commit()
+    assert fit_summary.created == 1
+    fit_id = fit_result.activity.id
+    assert fit_result.activity.has_streams is True
+    assert fit_result.activity.distance_m == pytest.approx(10014.0)
+
+    # CSV: rounded 10.01 km, start skewed ~30s earlier, no Activity ID, coarser duration
+    csv = (
+        "Activity Type,Date,Title,Distance,Time,Avg HR,Total Ascent\n"
+        "Running,2024-10-02 06:00:00,Tempo 10K,10.01,0:45:00,140,10\n"
+    )
+    csv_summary = await import_garmin_csv(db_session, csv)
+    await db_session.commit()
+
+    assert csv_summary.created == 0
+    assert csv_summary.updated == 1
+
+    count = (await db_session.execute(select(func.count()).select_from(Activity))).scalar_one()
+    assert count == 1
+
+    activity = (
+        await db_session.execute(
+            select(Activity)
+            .options(selectinload(Activity.stream))
+            .where(Activity.id == fit_id)
+        )
+    ).scalar_one()
+    assert activity.garmin_activity_id == "55502"
+    assert activity.source == "fit"
+    assert activity.has_streams is True
+    assert activity.distance_m == pytest.approx(10014.0)
+    assert activity.duration_s == pytest.approx(2500.0)
+    assert activity.stream is not None
+    assert activity.stream.splits
+    assert activity.stream.series is not None
+
+
+@pytest.mark.asyncio
+async def test_distinct_same_day_runs_are_not_merged(
+    db_session: AsyncSession,
+) -> None:
+    """Morning and evening runs (or clearly different distances) stay separate."""
+    morning_csv = (
+        "Activity Type,Date,Title,Distance,Time\n"
+        "Running,2024-10-03 06:00:00,Morning 5K,5.02,0:24:00\n"
+    )
+    evening_csv = (
+        "Activity Type,Date,Title,Distance,Time\n"
+        "Running,2024-10-03 18:30:00,Evening 5K,5.01,0:25:00\n"
+    )
+    await import_garmin_csv(db_session, morning_csv)
+    await import_garmin_csv(db_session, evening_csv)
+    await db_session.commit()
+
+    count = (await db_session.execute(select(func.count()).select_from(Activity))).scalar_one()
+    assert count == 2
+
+    # Different distance on overlapping morning window must not merge either.
+    long_csv = (
+        "Activity Type,Date,Title,Distance,Time\n"
+        "Running,2024-10-03 06:00:30,Morning 10K,10.05,0:48:00\n"
+    )
+    summary = await import_garmin_csv(db_session, long_csv)
+    await db_session.commit()
+    assert summary.created == 1
+    count = (await db_session.execute(select(func.count()).select_from(Activity))).scalar_one()
+    assert count == 3
+
+
+@pytest.mark.asyncio
+async def test_csv_placeholder_activity_id_does_not_block_dedup(
+    db_session: AsyncSession,
+) -> None:
+    """Garmin CSV `--` Activity ID must be treated as missing, not a real id."""
+    csv = (
+        "Activity Type,Date,Title,Distance,Time,Activity ID\n"
+        "Running,2024-10-04 07:00:00,Park Loop,7.50,0:36:00,--\n"
+    )
+    await import_garmin_csv(db_session, csv)
+    await db_session.commit()
+
+    activity = (await db_session.execute(select(Activity))).scalar_one()
+    assert activity.garmin_activity_id is None
+
+    blob = build_fit(
+        start=datetime(2024, 10, 4, 7, 0, 20, tzinfo=UTC),
+        distance_m=7510.0,
+        duration_s=2165.0,
+        activity_id=None,
+    )
+    summary, result = await import_fit_file(db_session, blob, garmin_activity_id="77701")
+    await db_session.commit()
+    assert summary.updated == 1
+    assert result.activity.garmin_activity_id == "77701"
+    count = (await db_session.execute(select(func.count()).select_from(Activity))).scalar_one()
+    assert count == 1

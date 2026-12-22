@@ -148,3 +148,57 @@ def normalize_sport(value: object | None) -> str:
         "walking": "walking",
     }
     return mapping.get(text, re.sub(r"[^a-z0-9]+", "_", text).strip("_") or "other")
+
+
+# Explicit running taxonomy from normalize_sport + common Garmin typeKey fallbacks.
+_RUNNING_SPORTS = frozenset(
+    {
+        "run",
+        "running",
+        "trail_running",
+        "treadmill_running",
+        "indoor_running",
+        "track_running",
+        "street_running",
+        "virtual_run",
+        "ultra_run",
+    }
+)
+
+
+def is_running_sport(sport: str | None) -> bool:
+    """True for running and running variants; false for walk/hike/cycle/swim/etc."""
+    if not sport or is_placeholder(sport):
+        return False
+    normalized = str(sport).strip().lower().replace(" ", "_")
+    if normalized in _RUNNING_SPORTS:
+        return True
+    # Catch unmapped Garmin typeKeys slugified by normalize_sport (e.g. "trail_run").
+    return normalized.endswith("running") or normalized.endswith("_run")
+
+
+def sport_family(sport: str | None) -> str:
+    """Coarse sport family for tolerant CSV↔API/FIT deduplication."""
+    if not sport or is_placeholder(sport):
+        return "other"
+    normalized = str(sport).strip().lower().replace(" ", "_")
+    if is_running_sport(normalized):
+        return "running"
+    if normalized in {"cycling", "bike", "biking", "indoor_cycling"} or "cycl" in normalized:
+        return "cycling"
+    if "swim" in normalized:
+        return "swimming"
+    if normalized in {"hiking", "walking"} or normalized.endswith("_walk"):
+        return "walking"
+    return normalized
+
+
+def sports_compatible(a: str | None, b: str | None) -> bool:
+    """Same normalized sport or same family (e.g. running ↔ trail_running)."""
+    if not a or not b:
+        return True
+    left = str(a).strip().lower().replace(" ", "_")
+    right = str(b).strip().lower().replace(" ", "_")
+    if left == right:
+        return True
+    return sport_family(left) == sport_family(right)

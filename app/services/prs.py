@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.models.activity import Activity
+from app.services.parsing import is_running_sport
 
 # Standard race distances in meters (with matching tolerance)
 STANDARD_DISTANCES: dict[str, tuple[float, float]] = {
@@ -59,7 +60,9 @@ async def compute_prs(
     result = await session.execute(
         select(Activity).where(Activity.distance_m.is_not(None)).order_by(Activity.start_time.asc())
     )
-    activities = list(result.scalars().all())
+    # Race lanes / running KPIs must ignore cycling, swimming, hiking, etc.
+    # Filter at read time so pre-fix imported non-running rows cannot skew PRs.
+    activities = [a for a in result.scalars().all() if is_running_sport(a.sport)]
 
     efforts: list[EffortRecord] = []
     targets = {

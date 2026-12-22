@@ -3,7 +3,13 @@
 import pytest
 from app.models.activity import Activity
 from app.services.csv_import import import_garmin_csv
-from app.services.parsing import parse_duration_seconds, parse_pace_s_per_km
+from app.services.parsing import (
+    is_running_sport,
+    normalize_sport,
+    parse_duration_seconds,
+    parse_pace_s_per_km,
+    sports_compatible,
+)
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +22,26 @@ def test_duration_and_pace_parsers() -> None:
     assert parse_duration_seconds("--") is None
     assert parse_pace_s_per_km("4:48") == 288
     assert parse_pace_s_per_km("4:48 /km") == 288
+
+
+def test_running_sport_taxonomy() -> None:
+    assert normalize_sport("Trail Running") == "trail_running"
+    assert normalize_sport("Treadmill Running") == "treadmill_running"
+    assert normalize_sport("Track Running") == "track_running"
+    assert is_running_sport("running")
+    assert is_running_sport("trail_running")
+    assert is_running_sport("treadmill_running")
+    assert is_running_sport("indoor_running")
+    assert is_running_sport("track_running")
+    assert is_running_sport("virtual_run")
+    assert not is_running_sport("cycling")
+    assert not is_running_sport("indoor_cycling")
+    assert not is_running_sport("swimming")
+    assert not is_running_sport("walking")
+    assert not is_running_sport("hiking")
+    assert sports_compatible("running", "trail_running")
+    assert sports_compatible("cycling", "indoor_cycling")
+    assert not sports_compatible("running", "cycling")
 
 
 @pytest.mark.asyncio
