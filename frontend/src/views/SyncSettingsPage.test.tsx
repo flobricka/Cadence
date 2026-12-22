@@ -230,6 +230,18 @@ describe("SyncSettingsPage Garmin flows", () => {
     expect(screen.getAllByText(/Key stored encrypted/i).length).toBeGreaterThan(0);
   });
 
+  it("deletes the Garmin key only after a second click", async () => {
+    apiMock.garminStatus.mockResolvedValue(connectedPending);
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    expect(apiMock.deleteGarminKey).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Keep" }));
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete the key" }));
+    await waitFor(() => expect(apiMock.deleteGarminKey).toHaveBeenCalledTimes(1));
+  });
+
   it("runs Sync now and updates the hero timestamp from the sync result", async () => {
     apiMock.garminStatus
       .mockResolvedValueOnce({
@@ -248,10 +260,10 @@ describe("SyncSettingsPage Garmin flows", () => {
       expect(apiMock.syncGarmin).toHaveBeenCalled();
     });
     expect(await screen.findByText(/Synced 2 activities/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/0, confirmed/i).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Up to date")).length).toBeGreaterThan(0);
   });
 
-  it("registers and revokes a passkey from Security / Passkeys", async () => {
+  it("registers and revokes a passkey with a confirmation step", async () => {
     passkeyLib.registerPasskey.mockImplementation(async () => {
       apiMock.listPasskeys.mockResolvedValue({
         items: [
@@ -276,7 +288,7 @@ describe("SyncSettingsPage Garmin flows", () => {
 
     renderPage();
     expect(
-      await screen.findByRole("heading", { name: "Security / Passkeys" }),
+      await screen.findByRole("heading", { name: "Passkeys" }),
     ).toBeInTheDocument();
 
     await userEvent.type(screen.getByLabelText("Passkey device label"), "iPhone Face ID");
@@ -289,6 +301,8 @@ describe("SyncSettingsPage Garmin flows", () => {
     expect(screen.getByText(/Passkey registered/i)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    expect(apiMock.revokePasskey).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Revoke passkey" }));
     await waitFor(() => {
       expect(apiMock.revokePasskey).toHaveBeenCalledWith(9);
     });
@@ -389,6 +403,7 @@ describe("SyncSettingsPage Garmin flows", () => {
     expect(screen.getByText(/cad_mcp_Ab12…/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    await userEvent.click(screen.getByRole("button", { name: "Revoke token" }));
     await waitFor(() => {
       expect(apiMock.revokeMcpToken).toHaveBeenCalledWith(3);
     });

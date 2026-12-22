@@ -1,106 +1,165 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { ActivitySummary } from "../api/types";
-import {
-  formatDateTime,
-  formatDuration,
-  formatKm,
-  formatPace,
-  sportLabel,
-} from "../lib/format";
+import { Empty, Problem } from "../components/Feedback";
+import { RunRow } from "../components/RunRow";
+import { formatKmShort } from "../lib/format";
+
+const PAGE_SIZE = 50;
+const SPORTS = [
+  { value: "", label: "All" },
+  { value: "running", label: "Running" },
+  { value: "trail_running", label: "Trail" },
+  { value: "cycling", label: "Cycling" },
+  { value: "strength", label: "Strength" },
+];
+const monthLabel = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
 
 export function ActivityListPage() {
+  const [params, setParams] = useSearchParams();
+  const sport = params.get("sport") ?? "";
   const [items, setItems] = useState<ActivitySummary[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    async function load() {
-      try {
-        const data = await api.listActivities({ page: 1, page_size: 50 });
-        if (!cancelled) setItems(data.items);
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load activities");
-      } finally {
+    setLoading(true);
+    setError(null);
+    api
+      .listActivities({ page, page_size: PAGE_SIZE, sport: sport || undefined })
+      .then((data) => {
+        if (cancelled) return;
+        setTotal(data.total);
+        setItems((prev) => {
+          if (page === 1) return data.items;
+          // A sync between pages can shift rows; never list one twice.
+          const seen = new Set(prev.map((a) => a.id));
+          return [...prev, ...data.items.filter((a) => !seen.has(a.id))];
+        });
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load activities.");
+      })
+      .finally(() => {
         if (!cancelled) setLoading(false);
-      }
-    }
-    void load();
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [page, sport, attempt]);
 
-  const latest = items[0];
+  const groups = useMemo(() => {
+    const out: Array<{ key: string; label: string; items: ActivitySummary[] }> = [];
+    for (const a of items) {
+      const when = new Date(a.start_time);
+      const key = `${when.getFullYear()}-${when.getMonth()}`;
+      const last = out.at(-1);
+      if (last?.key === key) last.items.push(a);
+      else out.push({ key, label: monthLabel.format(when), items: [a] });
+    }
+    return out;
+  }, [items]);
+
+  const max = Math.max(1, ...items.map((a) => a.distance_m ?? 0));
+  const allLoaded = total != null && page * PAGE_SIZE >= total;
+
+  function choose(value: string) {
+    setPage(1);
+    setParams(value ? { sport: value } : {}, { replace: true });
+  }
 
   return (
     <>
-      <section className="hero hero-activity" aria-label="Activity list hero">
-        <div className="hero-top">
-          <div>
-            <p style={{ opacity: 0.8 }}>Activity</p>
-            <h1>{latest?.title ?? "Recent activities"}</h1>
-            <p className="hero-sub">
-              {latest
-                ? `${sportLabel(latest.sport)} · ${formatDateTime(latest.start_time)}`
-                : "Open a run for the topographic detail view."}
-            </p>
-          </div>
-          {latest ? (
-            <Link className="pill pill-light" to={`/activities/${latest.id}`}>
-              Open latest
-            </Link>
-          ) : null}
-        </div>
-      </section>
-
-      {loading ? <p className="muted">Loading…</p> : null}
-      {error ? (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      <section className="section">
-        <div className="table-wrap">
-          <table className="data">
-            <thead>
-              <tr>
-                <th scope="col">When</th>
-                <th scope="col">Title</th>
-                <th scope="col">Sport</th>
-                <th scope="col">Distance</th>
-                <th scope="col">Time</th>
-                <th scope="col">Pace</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((a) => (
-                <tr key={a.id}>
-                  <td className="metric">{formatDateTime(a.start_time)}</td>
-                  <td>
-                    <Link to={`/activities/${a.id}`}>{a.title ?? `Activity ${a.id}`}</Link>
-                  </td>
-                  <td>{sportLabel(a.sport)}</td>
-                  <td className="metric">{formatKm(a.distance_m)}</td>
-                  <td className="metric">{formatDuration(a.duration_s)}</td>
-                  <td className="metric">{formatPace(a.avg_pace_s_per_km)}</td>
-                </tr>
+      <section className="field" aria-label="Activities">
+        <div className="wrap">
+          <h1>
+            {total == null ? "Activities" : `${total.toLocaleString()} ${total === 1 ? "activity" : "activities"}`}
+          </h1>
+          <div className="filters">
+            <div className="choice" role="group" aria-label="Sport">
+              {SPORTS.map((s) => (
+                <button
+                  key={s.value}
+                  type="button"
+                  aria-pressed={sport === s.value}
+                  onClick={() => choose(s.value)}
+                >
+                  {s.label}
+                </button>
               ))}
-              {!loading && items.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="muted">
-                    No activities yet.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+            </div>
+          </div>
         </div>
       </section>
+
+      <div className="wrap band" aria-busy={loading}>
+        {groups.map((group, i) => {
+          const km = group.items.reduce((s, a) => s + (a.distance_m ?? 0), 0);
+          // The last month on screen may continue on the next page.
+          const complete = allLoaded || i < groups.length - 1;
+          return (
+            <section className="month-group" key={group.key} aria-label={group.label}>
+              <div className="month-head">
+                <h2>{group.label}</h2>
+                {complete ? (
+                  <p className="num">
+                    {km > 0 ? `${formatKmShort(km)} in ` : ""}
+                    {group.items.length} {group.items.length === 1 ? "activity" : "activities"}
+                  </p>
+                ) : null}
+              </div>
+              {group.items.map((a) => (
+                <RunRow key={a.id} activity={a} max={max} />
+              ))}
+            </section>
+          );
+        })}
+
+        {error ? <Problem message={error} onRetry={() => setAttempt((n) => n + 1)} /> : null}
+
+        {!loading && !error && items.length === 0 ? (
+          sport ? (
+            <Empty
+              title="Nothing in this sport yet"
+              action={
+                <button type="button" className="btn" onClick={() => choose("")}>
+                  Show all sports
+                </button>
+              }
+            >
+              Try another sport, or go back to the full list.
+            </Empty>
+          ) : (
+            <Empty
+              title="No activities yet"
+              action={
+                <Link className="btn btn-primary" to="/sync">
+                  Add activities
+                </Link>
+              }
+            >
+              Connect Garmin, or import a CSV or FIT file.
+            </Empty>
+          )
+        ) : null}
+
+        {!allLoaded && items.length > 0 && !error ? (
+          <div className="more">
+            <button type="button" className="btn" disabled={loading} onClick={() => setPage((p) => p + 1)}>
+              {loading ? "Loading…" : "Show older"}
+            </button>
+            <span className="soft num">
+              {items.length} of {total?.toLocaleString()}
+            </span>
+          </div>
+        ) : null}
+      </div>
     </>
   );
 }

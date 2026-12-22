@@ -1,4 +1,5 @@
 import type { ActivitySummary } from "../api/types";
+import { startOfWeek } from "./dates";
 
 export interface MonthlyKm {
   year: number;
@@ -50,21 +51,6 @@ export function last30dKm(activities: ActivitySummary[], now = new Date()): numb
       }),
     ) / 1000
   );
-}
-
-export function last30dDailyKm(activities: ActivitySummary[], now = new Date()): number[] {
-  const out = Array.from({ length: 30 }, () => 0);
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() - 29);
-  for (const a of activities) {
-    if (a.distance_m == null) continue;
-    const t = new Date(a.start_time);
-    t.setHours(0, 0, 0, 0);
-    const idx = Math.round((t.getTime() - start.getTime()) / 86_400_000);
-    if (idx >= 0 && idx < 30) out[idx] = (out[idx] ?? 0) + a.distance_m / 1000;
-  }
-  return out;
 }
 
 export function monthlyKmSeries(
@@ -237,7 +223,7 @@ export function splitByWindow(
 }
 
 export function aerobicTeLabel(raw: Record<string, unknown> | null | undefined): string {
-  if (!raw) return "Unavailable";
+  if (!raw) return "—";
   const candidates = [
     raw.aerobic_te,
     raw.aerobicTrainingEffect,
@@ -248,14 +234,5 @@ export function aerobicTeLabel(raw: Record<string, unknown> | null | undefined):
     if (typeof value === "number" && Number.isFinite(value)) return value.toFixed(1);
     if (typeof value === "string" && value.trim()) return value;
   }
-  return "Unavailable";
-}
-
-function startOfWeek(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() + diff);
-  return d;
+  return "—";
 }

@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider } from "./auth/AuthContext";
 import { LoginPage } from "./auth/LoginPage";
@@ -14,26 +14,24 @@ import { TrainingPlanPage } from "./views/TrainingPlanPage";
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route
-            element={
-              <RequireAuth>
-                <AppShell />
-              </RequireAuth>
-            }
-          >
-            <Route index element={<DashboardPage />} />
-            <Route path="kpis" element={<KpisPage />} />
-            <Route path="activities" element={<ActivityListPage />} />
-            <Route path="activities/:id" element={<ActivityDetailPage />} />
-            <Route path="plan" element={<TrainingPlanPage />} />
-            <Route path="sync" element={<SyncSettingsPage />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          element={
+            <RequireAuth>
+              <AppShell />
+            </RequireAuth>
+          }
+        >
+          <Route index element={<DashboardPage />} />
+          <Route path="kpis" element={<KpisPage />} />
+          <Route path="activities" element={<ActivityListPage />} />
+          <Route path="activities/:id" element={<ActivityDetailPage />} />
+          <Route path="plan" element={<TrainingPlanPage />} />
+          <Route path="sync" element={<SyncSettingsPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </AuthProvider>
   );
 }

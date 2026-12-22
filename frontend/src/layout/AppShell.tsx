@@ -1,16 +1,33 @@
-import { useEffect, useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
-import { formatLastSyncLabel, readLastSync } from "../lib/syncMeta";
-import { NAV_ITEMS } from "./nav";
+import { api } from "../api/client";
+import { formatLastSyncLabel, readLastSync, writeLastSync } from "../lib/syncMeta";
+import { BrandMark, NAV_ICONS } from "./icons";
+import { NAV_ITEMS, sectionFor } from "./nav";
 import { ThemeToggle } from "./ThemeToggle";
 
 export function AppShell() {
-  const [syncLabel, setSyncLabel] = useState("Never synced");
+  const { pathname } = useLocation();
+  const section = sectionFor(pathname);
+  const [syncLabel, setSyncLabel] = useState("");
 
   useEffect(() => {
-    const refresh = () => setSyncLabel(formatLastSyncLabel(readLastSync()));
+    const refresh = () => {
+      const last = readLastSync();
+      setSyncLabel(last ? formatLastSyncLabel(last) : "");
+    };
     refresh();
+    // Scheduled syncs run on the server, so ask it rather than this browser.
+    api
+      .garminStatus()
+      .then((status) => {
+        if (status.last_sync_at) writeLastSync(status.last_sync_at);
+        refresh();
+      })
+      .catch(() => {
+        /* Keep the last time this browser knew about. */
+      });
     window.addEventListener("cadence:sync", refresh);
     window.addEventListener("storage", refresh);
     return () => {
@@ -19,46 +36,53 @@ export function AppShell() {
     };
   }, []);
 
-  return (
-    <div className="app-shell">
-      <aside className="app-rail" aria-label="Primary">
-        <div className="app-brand">Cadence</div>
-        <nav className="app-nav" aria-label="Main">
-          {NAV_ITEMS.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              data-nav={item.navKey}
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="rail-footer">
-          <p className="muted metric">{syncLabel}</p>
-          <ThemeToggle />
-        </div>
-      </aside>
+  // Before paint, so a page never flashes in the previous section's colour.
+  useLayoutEffect(() => {
+    document.documentElement.setAttribute("data-section", section.key);
+    document.title = `${section.label} | Cadence`;
+  }, [section]);
 
-      <main className="app-main" id="main">
-        <div className="app-canvas">
-          <Outlet />
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  return (
+    <>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <header className="topbar">
+        <div className="wrap">
+          <Link className="brand" to="/">
+            <BrandMark />
+            Cadence
+          </Link>
+          <nav className="topnav" aria-label="Main">
+            {NAV_ITEMS.map((item) => (
+              <NavLink key={item.to} to={item.to} end={item.end}>
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="topbar-end">
+            {syncLabel ? <span className="small sync-note">{syncLabel}</span> : null}
+            <ThemeToggle />
+          </div>
         </div>
+      </header>
+
+      <main id="main" tabIndex={-1}>
+        <Outlet />
       </main>
 
-      <nav className="mobile-tabs" aria-label="Mobile">
+      <nav className="tabs" aria-label="Main, mobile">
         {NAV_ITEMS.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            data-nav={item.navKey}
-          >
-            {item.shortLabel}
+          <NavLink key={item.to} to={item.to} end={item.end}>
+            {NAV_ICONS[item.key]}
+            {item.label}
           </NavLink>
         ))}
       </nav>
-    </div>
+    </>
   );
 }

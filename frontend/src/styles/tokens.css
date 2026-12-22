@@ -1,138 +1,94 @@
+/*
+ * Cadence colours: the flat, bright fields of Munich 1972, one per section.
+ * A field colours the header and the top of its page; everything below is plain.
+ */
 :root {
   color-scheme: light;
 
-  --bg: #f7f8f6;
-  --surface: #ffffff;
-  --surface-subtle: #eef2ef;
-  --border: #d5ddd8;
-  --text: #0b2823;
-  --text-secondary: #4d5f59;
+  --ground: #ffffff;
+  --raised: #ffffff;
+  --subtle: #eef1f1;
+  --line: #d5dbdd;
+  --ink: #12263a;
+  --ink-soft: #50616f;
 
-  --rail-bg: #0b2823;
-  --rail-text: #f4faf7;
-  --rail-muted: #9bb5ad;
+  /* Fields */
+  --sky: #9bd2ee;
+  --orange: #ff9c63;
+  --lawn: #a6d68b;
+  --sun: #ffcf3f;
+  --silver: #d9dfe1;
 
-  --hero-dashboard: #f9be22;
-  --hero-dashboard-ink: #0b2823;
-  --hero-kpis: #c63b1e;
-  --hero-kpis-ink: #ffffff;
-  --hero-activity: #103730;
-  --hero-activity-ink: #f4faf7;
-  --hero-plan: #8dc6e8;
-  --hero-plan-ink: #0b2823;
-  --hero-sync: #dce7e2;
-  --hero-sync-ink: #0b2823;
+  /* The running surface: deep blue with white lines */
+  --track: #1f63b5;
+  --track-line: #ffffff;
+  --on-track: #ffffff;
 
-  --nav-dashboard: #f9b91e;
-  --nav-kpis: #ff8b6a;
-  --nav-activity: #8ce3c0;
-  --nav-plan: #8dc6e8;
-  --nav-sync: #e4efea;
-  --nav-pill-ink: #0b2823;
+  /* Marks: run and ride are checked for colour-blind separation */
+  --mark-run: #e8501f;
+  --mark-ride: #1f63b5;
+  --mark-other: #87949d;
+  --target: #ffcf3f;
+  --done: #3b7d2c;
 
-  --mark-run: #dc4622;
-  --mark-cycle: #3b82f6;
-  --mark-other: #8c959f;
-  --mark-strength: #0e7c66;
-  --mark-gold: #f9b91e;
-  --mark-coral: #ff8b6a;
-  --mark-today: #dc4622;
-  --ridge-prior: #1f4a3f;
-  --ridge-olive: #6b7a3a;
+  --good: #2f6f22;
+  --warn: #8a5a00;
+  --bad: #b3261e;
 
-  --btn-primary-bg: #0b2823;
-  --btn-primary-fg: #f4faf7;
-  --btn-accent-bg: #c63b1e;
-  --btn-accent-fg: #ffffff;
+  --button: #12263a;
+  --on-button: #ffffff;
 
-  --focus-ring: #0e7c66;
-  --danger: #c63b1e;
-
-  --heatmap-0: var(--surface-subtle);
-  --heatmap-1: color-mix(in srgb, var(--mark-run) 22%, var(--surface));
-  --heatmap-2: color-mix(in srgb, var(--mark-run) 40%, var(--surface));
-  --heatmap-3: color-mix(in srgb, var(--mark-run) 62%, var(--surface));
-  --heatmap-4: color-mix(in srgb, var(--mark-run) 82%, var(--surface));
-
-  --zone-2: color-mix(in srgb, #3b82f6 18%, transparent);
-  --zone-3: color-mix(in srgb, #3b82f6 28%, transparent);
-  --zone-4: color-mix(in srgb, #3b82f6 40%, transparent);
-  --zone-5: color-mix(in srgb, #3b82f6 55%, transparent);
-
-  --radius-outer: 14px;
-  --radius-inner: 999px;
-  --radius-box: 10px;
-  --rail-width: 220px;
-  --canvas-max: 1280px;
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
-  --space-7: 2.75rem;
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
-  --ease: cubic-bezier(0.23, 1, 0.32, 1);
-  --duration: 180ms;
+  --font: "Archivo Variable", "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --radius: 6px;
+  --gutter: clamp(16px, 4vw, 40px);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+/* Night meeting: the same fields under floodlights. */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #070b0a;
-  --surface: #101614;
-  --surface-subtle: #0c1210;
-  --border: #24302c;
-  --text: #eef5f1;
-  --text-secondary: #9aada5;
+  --ground: #0f1a25;
+  --raised: #182633;
+  --subtle: #1c2b39;
+  --line: #2e4152;
+  --ink: #eef3f6;
+  --ink-soft: #a3b4c1;
 
-  --rail-bg: #081210;
-  --rail-text: #f4faf7;
-  --rail-muted: #8ea59c;
+  --sky: #14405b;
+  --orange: #6b2f12;
+  --lawn: #26502a;
+  --sun: #5c4708;
+  --silver: #2a3946;
 
-  --hero-dashboard: #0e1a1b;
-  --hero-dashboard-ink: #eef5f1;
-  --hero-kpis: #5e1d12;
-  --hero-kpis-ink: #ffffff;
-  --hero-activity: #103730;
-  --hero-activity-ink: #f4faf7;
-  --hero-plan: #0d2b3e;
-  --hero-plan-ink: #e8f4fb;
-  --hero-sync: #121e1b;
-  --hero-sync-ink: #eef5f1;
+  --track: #2f74c9;
 
-  --btn-primary-bg: #eef5f1;
-  --btn-primary-fg: #0b2823;
+  --mark-run: #ff7a45;
+  --mark-ride: #5f9fee;
+  --mark-other: #8797a3;
+  --target: #ffd45a;
+  --done: #7cc767;
+
+  --good: #8fd47c;
+  --warn: #ffd45a;
+  --bad: #ff9a8f;
+
+  --button: #eef3f6;
+  --on-button: #12263a;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-
-    --bg: #070b0a;
-    --surface: #101614;
-    --surface-subtle: #0c1210;
-    --border: #24302c;
-    --text: #eef5f1;
-    --text-secondary: #9aada5;
-
-    --rail-bg: #081210;
-    --rail-text: #f4faf7;
-    --rail-muted: #8ea59c;
-
-    --hero-dashboard: #0e1a1b;
-    --hero-dashboard-ink: #eef5f1;
-    --hero-kpis: #5e1d12;
-    --hero-kpis-ink: #ffffff;
-    --hero-activity: #103730;
-    --hero-activity-ink: #f4faf7;
-    --hero-plan: #0d2b3e;
-    --hero-plan-ink: #e8f4fb;
-    --hero-sync: #121e1b;
-    --hero-sync-ink: #eef5f1;
-
-    --btn-primary-bg: #eef5f1;
-    --btn-primary-fg: #0b2823;
-  }
+:root {
+  --field: var(--sky);
+}
+:root[data-section="races"] {
+  --field: var(--orange);
+}
+:root[data-section="activities"] {
+  --field: var(--lawn);
+}
+:root[data-section="plan"] {
+  --field: var(--sun);
+}
+:root[data-section="settings"] {
+  --field: var(--silver);
 }

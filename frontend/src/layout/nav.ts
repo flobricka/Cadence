@@ -1,39 +1,13 @@
 export const NAV_ITEMS = [
-  {
-    to: "/",
-    label: "Dashboard",
-    shortLabel: "Dashboard",
-    navKey: "dashboard",
-    end: true,
-  },
-  {
-    to: "/kpis",
-    label: "KPIs & PRs",
-    shortLabel: "KPIs",
-    navKey: "kpis",
-    end: false,
-  },
-  {
-    to: "/activities",
-    label: "Activity",
-    shortLabel: "Activity",
-    navKey: "activity",
-    end: false,
-  },
-  {
-    to: "/plan",
-    label: "Training plan",
-    shortLabel: "Plan",
-    navKey: "plan",
-    end: false,
-  },
-  {
-    to: "/sync",
-    label: "Sync & settings",
-    shortLabel: "Sync",
-    navKey: "sync",
-    end: false,
-  },
+  { to: "/", label: "Overview", key: "overview", end: true },
+  { to: "/kpis", label: "Races", key: "races", end: false },
+  { to: "/activities", label: "Activities", key: "activities", end: false },
+  { to: "/plan", label: "Plan", key: "plan", end: false },
+  { to: "/sync", label: "Settings", key: "settings", end: false },
 ] as const;
 
-export type NavKey = (typeof NAV_ITEMS)[number]["navKey"];
+export type SectionKey = (typeof NAV_ITEMS)[number]["key"];
+
+export function sectionFor(pathname: string): (typeof NAV_ITEMS)[number] {
+  return NAV_ITEMS.find((item) => !item.end && pathname.startsWith(item.to)) ?? NAV_ITEMS[0];
+}

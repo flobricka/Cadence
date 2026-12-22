@@ -17,7 +17,7 @@ Internet → Caddy (TLS :443)
 
 | Layer | Stack |
 | --- | --- |
-| UI | Vite + React + TypeScript, Inter, light/dark semantic tokens |
+| UI | Vite + React + TypeScript, Archivo, light/dark tokens |
 | API | Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic |
 | Auth | Argon2id password + WebAuthn passkeys + server-backed `HttpOnly` session cookies |
 | MCP | Separate auth surface: `MCP_ENABLED` gate + scoped `cad_mcp_…` Bearer tokens (SHA-256 at rest) |
@@ -75,11 +75,11 @@ Zero write/mutation tools. Tokens are created in **Sync & Settings**; plaintext 
 
 ### SPA views
 
-1. **Dashboard** — KPI strip, monthly/weekly trends, year heatmap, recent activities  
-2. **KPIs & PRs** — 5K / 10K / HM vs 2027 targets, longest run, biggest climb  
-3. **Activity detail** — summary, GPS track, pace/HR/elevation streams, splits  
-4. **Training plan** — active rebuild table, coaching proposals (review-before-apply), collapsible blocks  
-5. **Sync & Settings** — Garmin Personal API, Sync now, CSV/FIT upload, JSON export, passkeys, **read-only MCP tokens**, theme toggle  
+1. **Overview** (`/`): the year track, this week against the plan, race goals, latest activities, aerobic efficiency, archive by month and sport
+2. **Races** (`/kpis`): 5K / 10K / half against the 2027 goals as lanes, pace band, longest activity and biggest climb
+3. **Activities** (`/activities`): by month, filtered by sport; each one replays on its route with linked pace, heart-rate and elevation charts, zones and splits
+4. **Plan** (`/plan`): current week, coaching suggestions (review before apply), session calendar, road to the 2027 half
+5. **Settings** (`/sync`): Garmin Personal API, sync, CSV/FIT import, JSON export, passkeys, **read-only MCP tokens**, appearance
 
 ## Local development
 
@@ -106,6 +106,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 cd frontend
 npm ci
 npm run dev   # proxies /api → http://127.0.0.1:8000
+npm run demo  # same interface on invented sample data, no backend needed
 ```
 
 ### Checks
