@@ -60,7 +60,6 @@ export function LookSettings({ onError }: { onError: (message: string) => void }
         <div>
           <h3>Light</h3>
           <ThemeToggle variant="choice" />
-          <p className="soft">Each kit has a floodlit version for the dark.</p>
         </div>
         <div>
           <h3>Motion</h3>
@@ -72,7 +71,6 @@ export function LookSettings({ onError }: { onError: (message: string) => void }
         <div>
           <h3>Distances</h3>
           <Choice label="Distances" options={UNITS} value={unit} onChange={(v) => change({ unit: v })} />
-          <p className="soft">{unit === "km" ? "Climb is in metres." : "Climb is in feet."}</p>
         </div>
       </div>
     </div>

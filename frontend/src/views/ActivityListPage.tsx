@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { ActivitySummary } from "../api/types";
-import { Empty, Problem } from "../components/Feedback";
+import { Empty, Problem, Skeleton } from "../components/Feedback";
 import { RunRow } from "../components/RunRow";
 import { formatDistance } from "../lib/format";
 
@@ -99,6 +99,24 @@ export function ActivityListPage() {
       </section>
 
       <div className="wrap band" aria-busy={loading}>
+        {loading && items.length === 0 && !error ? (
+          <section className="month-group" aria-label="Loading activities" aria-hidden="false">
+            <div className="month-head">
+              <Skeleton shape="text" height="1.75rem" width="9em" />
+              <Skeleton shape="text" height="1rem" width="8em" />
+            </div>
+            {Array.from({ length: 6 }, (_, i) => (
+              <div className="run-row" key={i} aria-hidden="true">
+                <Skeleton shape="text" height="1.5rem" width="2.5rem" />
+                <Skeleton shape="text" height="1.1rem" width="70%" />
+                <Skeleton shape="text" height="1rem" width="4em" />
+                <Skeleton shape="text" height="1rem" width="3.5em" className="hide-s" />
+                <Skeleton shape="text" height="1rem" width="3em" className="hide-s" />
+                <Skeleton shape="text" height="1rem" width="3.5em" className="hide-s" />
+              </div>
+            ))}
+          </section>
+        ) : null}
         {groups.map((group, i) => {
           const km = group.items.reduce((s, a) => s + (a.distance_m ?? 0), 0);
           // The last month on screen may continue on the next page.

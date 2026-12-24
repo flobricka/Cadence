@@ -118,11 +118,14 @@ export function GoalEditor({ race, onRace, goals, efforts, saving, onChange, onS
           />
         </label>
       </div>
-      {bad ? (
-        <p id={`${id}-bad`} role="alert">
-          Type a {info.name} time such as {formatDuration(info.range[0] + 300)}.
-        </p>
-      ) : null}
+      <p
+        id={`${id}-bad`}
+        className="field-error"
+        role="alert"
+        aria-live="polite"
+      >
+        {bad ? `Type a ${info.name} time such as ${formatDuration(info.range[0] + 300)}.` : null}
+      </p>
       <dl className="goal-facts num">
         {facts.map(([label, value]) => (
           <div key={label}>

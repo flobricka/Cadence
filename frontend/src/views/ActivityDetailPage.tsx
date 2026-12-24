@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { ActivityDetail } from "../api/types";
 import { Choice } from "../components/Choice";
-import { Problem } from "../components/Feedback";
+import { Problem, Skeleton } from "../components/Feedback";
 import { GapStrip } from "../components/GapStrip";
 import { RouteMap } from "../components/RouteMap";
 import { RunStrips } from "../components/RunStrips";
@@ -292,7 +292,22 @@ export function ActivityDetailPage() {
             <Link className="back" to="/activities">
               All activities
             </Link>
-            <h1>{error ? "Activity not available" : "\u00a0"}</h1>
+            {error ? (
+              <h1>Activity not available</h1>
+            ) : (
+              <div aria-hidden="true">
+                <Skeleton shape="text" height="2.5rem" width="55%" />
+                <Skeleton shape="text" height="1.25rem" width="30%" style={{ marginTop: 12 }} />
+                <div className="facts" style={{ marginTop: 32 }}>
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i}>
+                      <Skeleton shape="text" height="0.9rem" width="4em" />
+                      <Skeleton shape="text" height="2rem" width="5em" style={{ marginTop: 6 }} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </section>
         {error ? (

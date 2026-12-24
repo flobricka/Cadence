@@ -11,6 +11,9 @@
   --line: #d5dbdd;
   --ink: #12263a;
   --ink-soft: #50616f;
+  --ink-muted: var(--ink-soft);
+  --border: var(--line);
+  --skeleton-bg: color-mix(in srgb, var(--ink) 7%, transparent);
 
   /* Fields */
   --sky: #9bd2ee;
@@ -54,6 +57,7 @@
   --line: #2e4152;
   --ink: #eef3f6;
   --ink-soft: #a3b4c1;
+  --skeleton-bg: color-mix(in srgb, var(--ink) 10%, transparent);
 
   --sky: #14405b;
   --orange: #6b2f12;

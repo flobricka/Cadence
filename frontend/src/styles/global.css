@@ -433,6 +433,9 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   font-weight: 560;
   white-space: nowrap;
 }
@@ -441,8 +444,11 @@ main {
   flex: none;
 }
 
+/* Routine positive/nominal: mute colour; reserve hue for warn/bad. */
 .state[data-tone="good"] {
-  color: var(--good);
+  color: var(--ink-muted);
+  border-color: var(--border);
+  background: transparent;
 }
 .state[data-tone="warn"] {
   color: var(--warn);
@@ -452,6 +458,111 @@ main {
 }
 .state[data-tone="off"] {
   color: var(--ink-soft);
+}
+
+/* Shared loading skeleton ------------------------------------------------ */
+
+.skeleton {
+  display: block;
+  background: var(--skeleton-bg);
+  border-radius: 4px;
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+.skeleton[data-shape="block"] {
+  border-radius: 8px;
+}
+
+.skeleton[data-shape="pill"] {
+  border-radius: 999px;
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+:root[data-motion="off"] .skeleton {
+  animation: none;
+  opacity: 0.7;
+}
+
+.field-error {
+  min-height: 1.4em;
+  margin-top: 6px;
+  color: var(--bad);
+  font-size: 0.875rem;
+}
+
+.copy-link {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.copy-link > span {
+  grid-area: 1 / 1;
+}
+
+.copy-link > span[data-active="false"] {
+  visibility: hidden;
+}
+
+.copy-link:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+/* Archive year rows: full-row hit target, hover only on fine pointers */
+
+.years tbody tr {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .years tbody tr:hover {
+    background: var(--subtle);
+  }
+}
+
+.years tbody tr:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.years tbody th a {
+  display: inline-block;
+  padding: 8px 12px 8px 0;
+  font-weight: 560;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  color: inherit;
+}
+
+.years tr[data-on="true"] th a {
+  font-weight: 700;
+  text-decoration-thickness: 3px;
 }
 
 /* Year track ------------------------------------------------------------ */
@@ -861,21 +972,6 @@ a.week-bar:hover {
 .years tbody th {
   width: 72px;
   text-align: left;
-}
-
-.years tbody th button {
-  padding: 8px 12px 8px 0;
-  border: 0;
-  background: none;
-  font-weight: 560;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.2em;
-}
-
-.years tr[data-on="true"] th button {
-  font-weight: 700;
-  text-decoration-thickness: 3px;
 }
 
 .years col.year-col {
@@ -2102,6 +2198,11 @@ a.week-bar:hover {
   margin: 4px 0 0;
   color: var(--bad);
   font-size: 0.8125rem;
+}
+
+.garmin-push-error.field-error {
+  margin-top: 6px;
+  min-height: 1.4em;
 }
 
 .garmin-push-flow,

@@ -1,3 +1,6 @@
+import type { MouseEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+
 import type { DashboardArchive, MonthlySportKm } from "../api/types";
 import { distanceNumber } from "../lib/format";
 import { currentUnit } from "../lib/units";
@@ -20,6 +23,15 @@ interface ArchiveTableProps {
 
 /** One row a year, one bar a month, every bar on the same scale. */
 export function ArchiveTable({ archive, year, onYear }: ArchiveTableProps) {
+  const [searchParams] = useSearchParams();
+  const thisYear = new Date().getFullYear();
+  const yearHref = (y: number) => {
+    const next = new URLSearchParams(searchParams);
+    if (y === thisYear) next.delete("year");
+    else next.set("year", String(y));
+    const q = next.toString();
+    return q ? `/?${q}` : "/";
+  };
   const first = archive.first_year ?? archive.year_from;
   const byYear = new Map<number, MonthlySportKm[]>();
   for (const row of archive.monthly_by_sport) {
@@ -30,6 +42,16 @@ export function ArchiveTable({ archive, year, onYear }: ArchiveTableProps) {
   const show = (km: number) => `${distanceNumber(km * 1000, 0)} ${currentUnit()}`;
   const max = Math.max(1, ...archive.monthly_by_sport.map(total));
   const used = SPORTS.filter((s) => archive.monthly_by_sport.some((m) => m[s.key] > 0));
+
+  function rowClick(e: MouseEvent<HTMLTableRowElement>, y: number) {
+    const selection = window.getSelection();
+    if (selection && selection.toString().length > 0) return;
+    // Real link on the year handles modified clicks; ignore those here.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest("a")) return;
+    onYear(y);
+  }
 
   return (
     <>
@@ -69,11 +91,24 @@ export function ArchiveTable({ archive, year, onYear }: ArchiveTableProps) {
         </thead>
         <tbody>
           {[...byYear.entries()].reverse().map(([y, months]) => (
-            <tr key={y} data-on={y === year}>
+            <tr
+              key={y}
+              data-on={y === year}
+              onClick={(e) => rowClick(e, y)}
+            >
               <th scope="row">
-                <button type="button" onClick={() => onYear(y)} aria-label={`Show ${y} on the track`}>
+                <Link
+                  to={yearHref(y)}
+                  aria-label={`Show ${y} on the track`}
+                  onClick={(e) => {
+                    // Keep real href for middle-click / Cmd·Ctrl-click; plain click stays in-app.
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    onYear(y);
+                  }}
+                >
                   {y}
-                </button>
+                </Link>
               </th>
               {months.map((m, i) => (
                 <td key={m.label}>

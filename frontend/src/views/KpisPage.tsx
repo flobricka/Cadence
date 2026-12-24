@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { Effort, RaceLabel } from "../api/types";
 import { Choice } from "../components/Choice";
-import { Problem, Toast, type ToastMessage } from "../components/Feedback";
+import { Problem, Skeleton, Toast, type ToastMessage } from "../components/Feedback";
 import { GoalEditor, type Goals } from "../components/GoalEditor";
 import { RaceLanes } from "../components/RaceLanes";
 import { PlayIcon } from "../layout/icons";
@@ -132,13 +132,21 @@ export function KpisPage() {
         ) : null}
         {efforts.length ? (
           <RaceLanes efforts={efforts} runId={runId} />
-        ) : (
-          <div className="lanes" style={{ height: 412 }} aria-busy={!error} />
-        )}
+        ) : !error ? (
+          <div className="lanes" style={{ height: 412 }} aria-busy="true" aria-label="Loading race lanes">
+            <Skeleton shape="block" height="100%" />
+          </div>
+        ) : null}
       </section>
 
       <div className="wrap">
         {error ? <Problem message={error} onRetry={reload} /> : null}
+        {!report && !error ? (
+          <section className="band" aria-busy="true" aria-label="Loading race goals">
+            <Skeleton shape="text" height="1.75rem" width="40%" />
+            <Skeleton shape="block" height={220} style={{ marginTop: 20 }} />
+          </section>
+        ) : null}
         {report ? (
           <>
             <section className="band split">
