@@ -520,7 +520,7 @@ describe("SyncSettingsPage Garmin Workout Push", () => {
 
     renderPage();
     await screen.findByLabelText(/Garmin Workout Push/i);
-    await user.click(screen.getByRole("button", { name: /OVH IP blocked/i }));
+    await user.click(screen.getByRole("button", { name: /Import token bundle/i }));
     const bundleInput = screen.getByLabelText("Garmin token bundle");
     // userEvent.type treats `{` as special keyboard syntax; fire change for JSON paste.
     fireEvent.change(bundleInput, { target: { value: secret } });

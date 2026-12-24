@@ -6,13 +6,13 @@ import type { BlockId, Effort } from "../api/types";
 import { ArchiveTable } from "../components/ArchiveTable";
 import { Choice } from "../components/Choice";
 import { EffortPlot } from "../components/EffortPlot";
-import { Empty, Problem, Toast, type ToastMessage } from "../components/Feedback";
+import { Empty, Problem, Skeleton, Toast, type ToastMessage } from "../components/Feedback";
 import { OverviewGrid } from "../components/OverviewGrid";
 import { RunRow } from "../components/RunRow";
 import { ThisWeek } from "../components/ThisWeek";
 import { TwelveWeeks } from "../components/TwelveWeeks";
 import { YearTrack } from "../components/YearTrack";
-import { ChevronLeft, ChevronRight, LinkIcon } from "../layout/icons";
+import { ChevronLeft, ChevronRight } from "../layout/icons";
 import { aerobicEfficiencyPoints, meanMetersPerBeat, splitByWindow } from "../lib/analytics";
 import { LENSES, type Lens } from "../lib/lens";
 import { formatDistanceWhole, formatDuration, isRun } from "../lib/format";
@@ -30,11 +30,6 @@ const LENS_COPY: Record<Lens, string> = {
   time: "Each spike is a day, as long as the time you spent moving.",
   climb: "Each spike is a day, as long as the climb.",
 };
-
-function ordinal(n: number): string {
-  const words = ["", "First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth"];
-  return words[n] ?? `Lap ${n}:`;
-}
 
 function Goal({ effort }: { effort: Effort }) {
   const gap = effort.time_gap_s;
@@ -55,6 +50,19 @@ function Goal({ effort }: { effort: Effort }) {
             : `${formatDuration(gap)} to find`}
       </p>
     </li>
+  );
+}
+
+function OverviewSkeleton() {
+  return (
+    <div className="overview-grid" aria-busy="true" aria-label="Loading overview">
+      {[0, 1, 2, 3].map((i) => (
+        <div className="block" key={i} data-wide={i < 2}>
+          <Skeleton shape="text" height="1.75rem" width={i % 2 ? "40%" : "55%"} />
+          <Skeleton shape="block" height={i < 2 ? 180 : 120} style={{ marginTop: 16 }} />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -159,6 +167,7 @@ export function DashboardPage() {
   const longest = Math.max(1, ...activities.slice(0, 6).map((a) => a.distance_m ?? 0));
   const years = goalYears((prs?.efforts ?? []).map((e) => ({ race_date: e.race_date ?? null })));
   const isEmpty = archive != null && archive.total_activities === 0;
+  const targetsLabel = years ? `${years} targets` : "Targets";
 
   const blocks: Record<BlockId, ReactNode> = {
     week: <ThisWeek activities={activities} plan={plan} />,
@@ -167,7 +176,7 @@ export function DashboardPage() {
       <>
         <div className="band-head">
           <h2>Three times to beat{years ? ` in ${years}` : ""}</h2>
-          <Link to="/kpis">Race the goals</Link>
+          <Link to="/kpis">{targetsLabel}</Link>
         </div>
         <ul className="goal-list">
           {prs.efforts.map((e) => (
@@ -196,7 +205,7 @@ export function DashboardPage() {
             <div>
               <h2>
                 {change == null || Math.abs(change) < 3
-                  ? "About the same ground on every heartbeat"
+                  ? "Aerobic efficiency"
                   : change > 0
                     ? `${change}% further on every heartbeat`
                     : `${-change}% less ground on every heartbeat`}
@@ -235,21 +244,13 @@ export function DashboardPage() {
               scale.
             </p>
           </div>
-          <div className="choice" role="group" aria-label="Sport">
-            {SPORTS.map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                aria-pressed={sport === s.value}
-                onClick={() => setParam("sport", s.value || null)}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
         </div>
         {filtered.error ? (
           <Problem message={filtered.error} onRetry={filtered.reload} />
+        ) : filtered.loading && sport ? (
+          <div aria-busy="true" aria-label="Loading archive">
+            <Skeleton shape="block" height={280} />
+          </div>
         ) : (
           <ArchiveTable
             archive={(sport && filtered.data) || archive}
@@ -269,11 +270,8 @@ export function DashboardPage() {
       <section className="field" aria-label="Season">
         <div className="wrap season">
           <div className="season-text">
-            <h1>{archive && !isEmpty ? `${ordinal(year - firstYear + 1)} lap` : "Your season"}</h1>
-            <p className="lede">
-              {LENS_COPY[lens]}
-              {laps.length > 0 ? " Each lane inside is an earlier year, thicker in the bigger months." : ""}
-            </p>
+            <h1>{isEmpty ? "Start here" : "Overview"}</h1>
+            <p className="lede">{LENS_COPY[lens]}</p>
             <div className="btn-row">
               <div className="stepper">
                 <button
@@ -298,8 +296,17 @@ export function DashboardPage() {
                   <ChevronRight />
                 </button>
               </div>
-              <button type="button" className="icon-btn" onClick={() => void copyLink()} aria-label="Copy link to this view" title="Copy link to this view">
-                {copied ? <span className="small">Copied</span> : <LinkIcon />}
+              <button
+                type="button"
+                className="copy-link"
+                onClick={() => void copyLink()}
+                aria-label={copied ? "Copied" : "Copy link"}
+                title={copied ? "Copied" : "Copy link"}
+              >
+                <span data-active={copied ? "false" : "true"}>Copy link</span>
+                <span data-active={copied ? "true" : "false"} aria-hidden={!copied}>
+                  Copied
+                </span>
               </button>
             </div>
             <div className="lenses">
@@ -313,6 +320,8 @@ export function DashboardPage() {
                   : ""}
                 Longest streak {heat.data.current.longest_streak} {heat.data.current.longest_streak === 1 ? "day" : "days"}.
               </p>
+            ) : heat.loading ? (
+              <Skeleton shape="text" width="12em" height="1.25rem" />
             ) : null}
           </div>
           {heat.data ? (
@@ -324,7 +333,9 @@ export function DashboardPage() {
               onYear={showYear}
             />
           ) : (
-            <div style={{ aspectRatio: "1 / 0.58" }} aria-busy="true" />
+            <div style={{ aspectRatio: "1 / 0.58" }} aria-busy="true" aria-label="Loading year track">
+              <Skeleton shape="block" height="100%" style={{ minHeight: 220 }} />
+            </div>
           )}
         </div>
       </section>
@@ -349,6 +360,7 @@ export function DashboardPage() {
           </section>
         ) : null}
 
+        {base.loading && !base.data ? <OverviewSkeleton /> : null}
         {base.data && !isEmpty ? <OverviewGrid blocks={blocks} onError={(text) => setToast({ text, tone: "bad" })} /> : null}
       </div>
       <Toast toast={toast} onClose={closeToast} />

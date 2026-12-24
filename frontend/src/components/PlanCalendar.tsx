@@ -355,11 +355,13 @@ function Session({
           />
         )}
       </span>
-      {!done && pushState === "error" && errorText ? (
-        <p className="garmin-push-error soft" role="status">
-          {errorText}
-        </p>
-      ) : null}
+      <p
+        className="garmin-push-error field-error soft"
+        role="alert"
+        aria-live="polite"
+      >
+        {!done && pushState === "error" && errorText ? errorText : null}
+      </p>
     </>
   );
 }

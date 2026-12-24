@@ -1,6 +1,36 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 import { CheckIcon, CloseIcon } from "../layout/icons";
+
+export type SkeletonShape = "text" | "block" | "pill";
+
+/** Neutral loading placeholder sized to the real content footprint (CLS = 0). */
+export function Skeleton({
+  width,
+  height,
+  shape = "text",
+  className,
+  style,
+}: {
+  width?: string | number;
+  height?: string | number;
+  shape?: SkeletonShape;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  return (
+    <span
+      className={["skeleton", className].filter(Boolean).join(" ")}
+      data-shape={shape === "text" ? undefined : shape}
+      aria-hidden="true"
+      style={{
+        width: width ?? "100%",
+        height: height ?? "1em",
+        ...style,
+      }}
+    />
+  );
+}
 
 export function Problem({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (

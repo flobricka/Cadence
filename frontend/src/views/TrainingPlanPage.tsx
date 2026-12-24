@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 import { ApiError, api } from "../api/client";
 import type { AiProposal, GarminPushConnectionStatus, RaceLabel, TrainingPlan, TrainingPlanSession } from "../api/types";
-import { Problem, Toast, type ToastMessage } from "../components/Feedback";
+import { Problem, Skeleton, Toast, type ToastMessage } from "../components/Feedback";
 import { PlanCalendar } from "../components/PlanCalendar";
 import { WatchSend } from "../components/WatchSend";
 import { CheckIcon } from "../layout/icons";
@@ -459,14 +459,16 @@ export function TrainingPlanPage() {
           {active ? (
             <p className="lede">
               {active.name}
-              {from && to ? `, ${shortDate.format(from)} to ${shortDate.format(to)}` : ""}.{" "}
-              {active.description ?? ""}
+              {from && to ? `, ${shortDate.format(from)} to ${shortDate.format(to)}` : ""}.
+              {active.description ? ` ${active.description}` : ""}
             </p>
           ) : plans.data ? (
-            <p className="lede">
-              No plan yet. Plans are added on the server; as soon as one is active, its weeks appear
-              here.
-            </p>
+            <p className="lede">No plan yet.</p>
+          ) : plans.loading ? (
+            <div aria-busy="true" aria-label="Loading plan">
+              <Skeleton shape="text" height="1.25rem" width="18em" style={{ marginTop: 14 }} />
+              <Skeleton shape="block" height={190} style={{ marginTop: 28 }} />
+            </div>
           ) : null}
           {position && weeks.length ? <Ramp weeks={weeks} position={position} /> : null}
         </div>
@@ -483,12 +485,14 @@ export function TrainingPlanPage() {
                   ? `${pending.length} coaching ${pending.length === 1 ? "suggestion" : "suggestions"}`
                   : "Coaching suggestions"}
               </h2>
-              <p className="soft">
-                {pending.length
-                  ? "Your plan changes only if you accept."
-                  : proposals.data
-                    ? "Nothing waiting. Check again after a few more runs."
-                    : "\u00a0"}
+              <p className="soft" style={{ minHeight: "1.4em" }}>
+                {proposals.loading && !proposals.data ? (
+                  <Skeleton shape="text" width="12em" height="1em" />
+                ) : pending.length ? (
+                  "Your plan changes only if you accept."
+                ) : proposals.data ? (
+                  "Nothing waiting."
+                ) : null}
               </p>
             </div>
             <button

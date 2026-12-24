@@ -534,10 +534,10 @@ export function SyncSettingsPage() {
         <div className="wrap lanes-head">
           <div>
             <h1>{formatLastSyncLabel(lastSync)}</h1>
-            <p className="lede num">
+            <p className="lede num" style={{ minHeight: "1.5em" }} aria-busy={!status}>
               {status
                 ? `${status.archive_count.toLocaleString()} activities and ${formatDistanceWhole(status.archive_distance_m)} in your archive.`
-                : "\u00a0"}
+                : null}
             </p>
           </div>
           <div className="sync-now">
@@ -670,8 +670,8 @@ export function SyncSettingsPage() {
           <div>
             <h2 id="set-garmin-push">Garmin Workout Push</h2>
             <p>
-              Push structured training-plan workouts to Garmin Connect so they sync to your watch.
-              Session tokens are encrypted; passwords are never stored.
+              Push plan workouts to Garmin Connect so they sync to your watch. Passwords are never
+              stored.
             </p>
           </div>
           <div className="setting-body">
@@ -679,9 +679,6 @@ export function SyncSettingsPage() {
               <li>
                 <div>
                   <strong>Connection</strong>
-                  <div className="soft">
-                    Pushes structured workouts to Garmin Connect (auto-syncs to Forerunner 265S).
-                  </div>
                 </div>
                 <State tone={pushMeta.tone}>{pushMeta.label}</State>
                 {pushConnected ? (
@@ -798,11 +795,9 @@ export function SyncSettingsPage() {
                     </div>
                   </form>
                 )}
-                {pushInlineError ? (
-                  <p className="garmin-push-error" role="status">
-                    {pushInlineError}
-                  </p>
-                ) : null}
+                <p className="garmin-push-error field-error" role="alert" aria-live="polite">
+                  {pushInlineError}
+                </p>
               </div>
             ) : null}
 
@@ -815,11 +810,9 @@ export function SyncSettingsPage() {
                     aria-expanded={tokenImportOpen}
                     onClick={() => setTokenImportOpen((open) => !open)}
                   >
-                    OVH IP blocked? Import token bundle
+                    Import token bundle
                   </button>
-                  <div className="soft">
-                    Upload or paste a local token bundle if Garmin SSO blocks this server IP.
-                  </div>
+                  <div className="soft">Use this if Garmin blocks sign-in from your server.</div>
                   {pushConnected && pushStatus?.source === "token_bundle" ? (
                     <div className="soft">
                       Token bundle active
@@ -869,11 +862,9 @@ export function SyncSettingsPage() {
                     {pushBusy ? "Importing…" : "Import bundle"}
                   </button>
                 </div>
-                {pushInlineError && !pushConnecting ? (
-                  <p className="garmin-push-error" role="status">
-                    {pushInlineError}
-                  </p>
-                ) : null}
+                <p className="garmin-push-error field-error" role="alert" aria-live="polite">
+                  {pushInlineError && !pushConnecting ? pushInlineError : null}
+                </p>
               </form>
             ) : null}
           </div>
@@ -882,7 +873,7 @@ export function SyncSettingsPage() {
         <section className="setting" aria-labelledby="set-look">
           <div>
             <h2 id="set-look">Look and motion</h2>
-            <p>Saved with your account, so every device matches. Light or dark stays with this one.</p>
+            <p>Saved with your account. Light or dark stays on this device.</p>
           </div>
           <LookSettings onError={setError} />
         </section>
@@ -985,33 +976,10 @@ export function SyncSettingsPage() {
           <div>
             <h2 id="set-mcp">MCP access</h2>
             <p>
-              Scoped Bearer tokens for assistants. Read scopes work when MCP_ENABLED=true. Write
-              scopes also need MCP_WRITE_ENABLED=true; coaching proposals stay review-before-apply.
+              Scoped tokens for assistants. Coaching proposals stay review-before-apply.
             </p>
           </div>
           <div className="setting-body">
-            {createdMcpToken ? (
-              <div className="once" role="status">
-                <p>Copy this token now. It will not be shown again.</p>
-                <code>{createdMcpToken}</code>
-                <div className="btn-row">
-                  <button type="button" className="btn btn-primary" onClick={() => void onCopyMcpToken()}>
-                    {copiedMcp ? "Copied" : "Copy"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      setCreatedMcpToken(null);
-                      setCopiedMcp(false);
-                    }}
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            ) : null}
-
             {mcpTokens.length === 0 ? (
               <p>No tokens yet.</p>
             ) : (
@@ -1051,8 +1019,20 @@ export function SyncSettingsPage() {
             )}
 
             <form className="setting-body" onSubmit={(e) => void onCreateMcpToken(e)}>
+              <label className="input">
+                <span>Token name</span>
+                <input
+                  type="text"
+                  name="mcp_label"
+                  maxLength={128}
+                  value={mcpLabel}
+                  onChange={(e) => setMcpLabel(e.target.value)}
+                  aria-label="MCP token label"
+                  disabled={mcpBusy}
+                />
+              </label>
               <fieldset className="checks" disabled={mcpBusy}>
-                <legend>What it can read</legend>
+                <legend>Permissions</legend>
                 {MCP_SCOPE_OPTIONS.map((option) => (
                   <label key={option.value}>
                     <input
@@ -1064,19 +1044,7 @@ export function SyncSettingsPage() {
                   </label>
                 ))}
               </fieldset>
-              <div className="form-row">
-                <label className="input">
-                  <span>Token name</span>
-                  <input
-                    type="text"
-                    name="mcp_label"
-                    maxLength={128}
-                    value={mcpLabel}
-                    onChange={(e) => setMcpLabel(e.target.value)}
-                    aria-label="MCP token label"
-                    disabled={mcpBusy}
-                  />
-                </label>
+              <div className="form-row two">
                 <label className="input">
                   <span>Expires (optional)</span>
                   <input
@@ -1097,6 +1065,28 @@ export function SyncSettingsPage() {
                 </button>
               </div>
             </form>
+
+            {createdMcpToken ? (
+              <div className="once" role="status">
+                <p>Copy this token now. It will not be shown again.</p>
+                <code>{createdMcpToken}</code>
+                <div className="btn-row">
+                  <button type="button" className="btn btn-primary" onClick={() => void onCopyMcpToken()}>
+                    {copiedMcp ? "Copied" : "Copy"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setCreatedMcpToken(null);
+                      setCopiedMcp(false);
+                    }}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
         </section>
 
