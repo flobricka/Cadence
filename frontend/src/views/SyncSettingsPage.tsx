@@ -27,6 +27,9 @@ const MCP_SCOPE_OPTIONS: Array<{ value: McpScope; label: string }> = [
   { value: "read:prs", label: "PRs & pace gaps" },
   { value: "read:plans", label: "Training plans" },
   { value: "read:health", label: "Daily health" },
+  { value: "write:activities", label: "Update activities" },
+  { value: "write:plans", label: "Upsert training plans" },
+  { value: "write:coaching", label: "Create coaching proposals" },
 ];
 
 function resultSummary(result: ImportResult): string {
@@ -629,10 +632,10 @@ export function SyncSettingsPage() {
 
         <section className="setting" aria-labelledby="set-mcp">
           <div>
-            <h2 id="set-mcp">Read-only MCP access</h2>
+            <h2 id="set-mcp">MCP access</h2>
             <p>
-              Tokens that let an assistant read your training, never change it. The server must run
-              with MCP_ENABLED=true.
+              Scoped Bearer tokens for assistants. Read scopes work when MCP_ENABLED=true. Write
+              scopes also need MCP_WRITE_ENABLED=true; coaching proposals stay review-before-apply.
             </p>
           </div>
           <div className="setting-body">
