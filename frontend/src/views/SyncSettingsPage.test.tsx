@@ -385,7 +385,7 @@ describe("SyncSettingsPage Garmin flows", () => {
 
     renderPage();
     expect(
-      await screen.findByRole("heading", { name: "Read-only MCP access" }),
+      await screen.findByRole("heading", { name: "MCP access" }),
     ).toBeInTheDocument();
 
     await userEvent.type(screen.getByLabelText("MCP token label"), "Claude desktop");

@@ -78,7 +78,7 @@ class Settings(BaseSettings):
 
     # MCP server (separate auth surface; off by default)
     mcp_enabled: bool = False
-    # Opt-in write tools (push to Garmin, etc.). Requires mcp_enabled=true.
+    # Opt-in write tools (plans/activities/coaching/Garmin push). Requires mcp_enabled=true.
     mcp_write_enabled: bool = False
 
     @field_validator("cookie_samesite", mode="before")

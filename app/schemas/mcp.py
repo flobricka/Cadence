@@ -10,8 +10,8 @@ MCP_SCOPES = (
     "read:prs",
     "read:plans",
     "read:health",
-    "write:plans",
     "write:activities",
+    "write:plans",
     "write:coaching",
 )
 
@@ -20,8 +20,8 @@ McpScope = Literal[
     "read:prs",
     "read:plans",
     "read:health",
-    "write:plans",
     "write:activities",
+    "write:plans",
     "write:coaching",
 ]
 

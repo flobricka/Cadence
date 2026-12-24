@@ -315,8 +315,8 @@ export type McpScope =
   | "read:prs"
   | "read:plans"
   | "read:health"
-  | "write:plans"
   | "write:activities"
+  | "write:plans"
   | "write:coaching";
 
 export interface McpToken {

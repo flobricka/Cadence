@@ -1,8 +1,8 @@
-"""MCP tool handlers — read tools always; write tools when MCP_WRITE_ENABLED."""
+"""MCP tool handlers — read tools always; write tools opt-in via MCP_WRITE_ENABLED."""
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -13,17 +13,31 @@ from app.config import Settings, get_settings
 from app.models.activity import Activity
 from app.models.daily_health import DailyHealth
 from app.models.mcp_token import McpToken
-from app.models.training_plan import TrainingPlan
+from app.models.training_plan import TrainingPlan, TrainingPlanSession
 from app.schemas.activity import ActivityDetail, ActivityStreamOut, ActivitySummary
 from app.schemas.analytics import DaySquareOut, HeatmapOut
+from app.schemas.coaching import AiProposalCreate, AiProposalOut, ProposedSessionChange
 from app.schemas.prs import EffortOut, PRReportOut
 from app.schemas.training_plan import TrainingPlanOut
+from app.services.coaching import CoachingError, create_proposal
 from app.services.garmin_push import GarminPushError, push_session_by_id, push_week
 from app.services.heatmap import build_heatmap
 from app.services.mcp_tokens import McpScopeError, require_scope
+from app.services.parsing import normalize_sport
 from app.services.prs import compute_prs
 
-READ_TOOL_CATALOG: list[dict[str, Any]] = [
+WRITE_DISABLED_MESSAGE = "MCP write tools are disabled"
+
+
+class McpWriteDisabledError(Exception):
+    """Raised when a write tool is invoked while MCP_WRITE_ENABLED is false."""
+
+    def __init__(self, detail: str = WRITE_DISABLED_MESSAGE) -> None:
+        self.detail = detail
+        super().__init__(detail)
+
+
+TOOL_CATALOG: list[dict[str, Any]] = [
     {
         "name": "list_activities",
         "description": (
@@ -154,6 +168,156 @@ READ_TOOL_CATALOG: list[dict[str, Any]] = [
 
 WRITE_TOOL_CATALOG: list[dict[str, Any]] = [
     {
+        "name": "update_activity",
+        "description": (
+            "Update an activity's title, notes, and/or sport. "
+            "Requires scope write:activities. Opt-in via MCP_WRITE_ENABLED."
+        ),
+        "required_scope": "write:activities",
+        "write": True,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "activity_id": {"type": "integer", "minimum": 1},
+                "title": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "New title (max 200 characters)",
+                },
+                "notes": {
+                    "type": ["string", "null"],
+                    "description": "New notes, or null to clear",
+                },
+                "sport": {
+                    "type": "string",
+                    "description": "Sport label (normalized via Cadence sport map)",
+                },
+            },
+            "required": ["activity_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "create_coaching_proposal",
+        "description": (
+            "Create a pending review-before-apply coaching proposal "
+            "(never auto-applies). Requires scope write:coaching. "
+            "Opt-in via MCP_WRITE_ENABLED."
+        ),
+        "required_scope": "write:coaching",
+        "write": True,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "minLength": 1, "maxLength": 255},
+                "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Short summary shown in the review UI",
+                },
+                "rationale": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Reason / rationale for the proposal",
+                },
+                "evidence": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "Evidence items (type, label, detail, value, ...)",
+                },
+                "proposed_changes": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "session_id": {"type": "integer"},
+                            "before": {"type": "object"},
+                            "after": {"type": "object"},
+                        },
+                        "required": ["session_id"],
+                    },
+                    "description": "Session patches; applied only after human accept",
+                },
+                "training_plan_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Optional plan this proposal targets",
+                },
+            },
+            "required": ["title", "summary", "rationale"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "upsert_training_plan",
+        "description": (
+            "Create or replace the active training plan (name, goal, dates, weeks/"
+            "sessions). Requires scope write:plans. Opt-in via MCP_WRITE_ENABLED."
+        ),
+        "required_scope": "write:plans",
+        "write": True,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "minLength": 1, "maxLength": 128},
+                "goal": {
+                    "type": "string",
+                    "description": "Goal / target text stored as plan description",
+                },
+                "start_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Plan start date (YYYY-MM-DD)",
+                },
+                "end_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Optional plan end date (YYYY-MM-DD)",
+                },
+                "weeks": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "week_number": {"type": "integer", "minimum": 1},
+                            "focus": {"type": "string"},
+                            "target_km": {"type": "number", "minimum": 0},
+                            "target_zones": {"type": "string"},
+                            "sessions": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "day_of_week": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 7,
+                                            "description": "1=Mon … 7=Sun",
+                                        },
+                                        "focus": {"type": "string"},
+                                        "target_km": {"type": "number", "minimum": 0},
+                                        "target_zones": {"type": "string"},
+                                        "planned_duration_s": {
+                                            "type": "number",
+                                            "minimum": 0,
+                                        },
+                                        "notes": {"type": "string"},
+                                    },
+                                    "additionalProperties": False,
+                                },
+                            },
+                        },
+                        "required": ["week_number"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["name", "start_date", "weeks"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "push_session_to_garmin",
         "description": (
             "Push one training-plan session to Garmin Connect as a structured "
@@ -196,29 +360,27 @@ WRITE_TOOL_CATALOG: list[dict[str, Any]] = [
     },
 ]
 
-
-def _catalog(settings: Settings | None = None) -> list[dict[str, Any]]:
-    cfg = settings or get_settings()
-    tools = list(READ_TOOL_CATALOG)
-    if cfg.mcp_write_enabled:
-        tools.extend(WRITE_TOOL_CATALOG)
-    return tools
+_READ_TOOLS_BY_NAME = {tool["name"]: tool for tool in TOOL_CATALOG}
+_WRITE_TOOLS_BY_NAME = {tool["name"]: tool for tool in WRITE_TOOL_CATALOG}
+_TOOLS_BY_NAME = {**_READ_TOOLS_BY_NAME, **_WRITE_TOOLS_BY_NAME}
+WRITE_TOOL_NAMES = frozenset(_WRITE_TOOLS_BY_NAME)
 
 
-# Back-compat alias used by tests / imports
-TOOL_CATALOG = READ_TOOL_CATALOG + WRITE_TOOL_CATALOG
+def _public_tool(tool: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "name": tool["name"],
+        "description": tool["description"],
+        "inputSchema": tool["inputSchema"],
+    }
 
 
 def list_tools_for_mcp(settings: Settings | None = None) -> list[dict[str, Any]]:
     """Public tools/list payload — names, descriptions, schemas only (no scopes)."""
-    return [
-        {
-            "name": tool["name"],
-            "description": tool["description"],
-            "inputSchema": tool["inputSchema"],
-        }
-        for tool in _catalog(settings)
-    ]
+    cfg = settings or get_settings()
+    tools = [_public_tool(tool) for tool in TOOL_CATALOG]
+    if cfg.mcp_write_enabled:
+        tools.extend(_public_tool(tool) for tool in WRITE_TOOL_CATALOG)
+    return tools
 
 
 def _parse_datetime(value: object, *, field: str) -> datetime | None:
@@ -429,6 +591,336 @@ async def _get_daily_health(
     return {"items": items, "count": len(items)}
 
 
+def _require_positive_int(value: object, *, field: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise ValueError(f"{field} must be a positive integer")
+    return value
+
+
+def _require_str(
+    value: object,
+    *,
+    field: str,
+    max_length: int | None = None,
+) -> str:
+    if value is None:
+        raise ValueError(f"{field} is required")
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be a string")
+    text = value.strip()
+    if not text:
+        raise ValueError(f"{field} must be non-empty")
+    if max_length is not None and len(text) > max_length:
+        raise ValueError(f"{field} must be at most {max_length} characters")
+    return text
+
+
+async def _update_activity(db: AsyncSession, arguments: dict[str, Any] | None) -> dict[str, Any]:
+    args = _args(arguments)
+    activity_id = _require_positive_int(args.get("activity_id"), field="activity_id")
+    has_title = "title" in args
+    has_notes = "notes" in args
+    has_sport = "sport" in args
+    if not (has_title or has_notes or has_sport):
+        raise ValueError("at least one of title, notes, or sport is required")
+
+    activity = await db.get(Activity, activity_id)
+    if activity is None:
+        raise LookupError(f"Activity {activity_id} not found")
+
+    if has_title:
+        activity.title = _require_str(args["title"], field="title", max_length=200)
+
+    if has_notes:
+        notes_val = args["notes"]
+        if notes_val is not None and not isinstance(notes_val, str):
+            raise ValueError("notes must be a string or null")
+        activity.notes = notes_val
+
+    if has_sport:
+        sport_raw = args["sport"]
+        if not isinstance(sport_raw, str) or not sport_raw.strip():
+            raise ValueError("sport must be a non-empty string")
+        activity.sport = normalize_sport(sport_raw)
+
+    await db.flush()
+    await db.refresh(activity)
+    return ActivitySummary.model_validate(activity).model_dump(mode="json")
+
+
+async def _create_coaching_proposal(
+    db: AsyncSession,
+    token: McpToken,
+    arguments: dict[str, Any] | None,
+) -> dict[str, Any]:
+    args = _args(arguments)
+    title = _require_str(args.get("title"), field="title", max_length=255)
+    summary = _require_str(args.get("summary"), field="summary")
+    rationale = _require_str(args.get("rationale"), field="rationale")
+
+    evidence = args.get("evidence", [])
+    if evidence is None:
+        evidence = []
+    if not isinstance(evidence, list):
+        raise ValueError("evidence must be an array")
+    for item in evidence:
+        if not isinstance(item, dict):
+            raise ValueError("evidence items must be objects")
+
+    raw_changes = args.get("proposed_changes", [])
+    if raw_changes is None:
+        raw_changes = []
+    if not isinstance(raw_changes, list):
+        raise ValueError("proposed_changes must be an array")
+
+    changes: list[ProposedSessionChange] = []
+    for item in raw_changes:
+        if not isinstance(item, dict):
+            raise ValueError("proposed_changes items must be objects")
+        session_id = item.get("session_id")
+        if not isinstance(session_id, int) or isinstance(session_id, bool):
+            raise ValueError("proposed_changes require integer session_id")
+        before = item.get("before") or {}
+        after = item.get("after") or {}
+        if not isinstance(before, dict) or not isinstance(after, dict):
+            raise ValueError("proposed_changes before/after must be objects")
+        changes.append(
+            ProposedSessionChange(session_id=session_id, before=before, after=after)
+        )
+
+    training_plan_id = args.get("training_plan_id")
+    if training_plan_id is not None:
+        training_plan_id = _require_positive_int(
+            training_plan_id, field="training_plan_id"
+        )
+
+    user = token.user
+    if user is None:
+        raise LookupError("MCP token has no associated user")
+
+    body = AiProposalCreate(
+        training_plan_id=training_plan_id,
+        title=title,
+        summary=summary,
+        reason=rationale,
+        evidence=list(evidence),
+        proposed_changes=changes,
+    )
+    try:
+        proposal = await create_proposal(db, user, body)
+    except CoachingError as exc:
+        if exc.status_code == 404:
+            raise LookupError(exc.detail) from exc
+        raise ValueError(exc.detail) from exc
+
+    await db.flush()
+    return AiProposalOut.model_validate(proposal).model_dump(mode="json")
+
+
+def _session_from_week_payload(
+    *,
+    week_number: int,
+    week_focus: str | None,
+    week_target_zones: str | None,
+    session_payload: dict[str, Any],
+) -> TrainingPlanSession:
+    day_of_week = session_payload.get("day_of_week")
+    if day_of_week is not None and (
+        not isinstance(day_of_week, int)
+        or isinstance(day_of_week, bool)
+        or day_of_week < 1
+        or day_of_week > 7
+    ):
+        raise ValueError("day_of_week must be an integer from 1 (Mon) to 7 (Sun)")
+
+    focus = session_payload.get("focus")
+    if focus is None:
+        focus = week_focus
+    if focus is not None and not isinstance(focus, str):
+        raise ValueError("session focus must be a string")
+
+    target_km = session_payload.get("target_km")
+    if target_km is not None:
+        if not isinstance(target_km, (int, float)) or isinstance(target_km, bool):
+            raise ValueError("target_km must be a number")
+        if float(target_km) < 0:
+            raise ValueError("target_km must be >= 0")
+        planned_distance_m = float(target_km) * 1000.0
+    else:
+        planned_distance_m = None
+
+    zones = session_payload.get("target_zones")
+    if zones is None:
+        zones = week_target_zones
+    if zones is not None and not isinstance(zones, str):
+        raise ValueError("target_zones must be a string")
+
+    duration = session_payload.get("planned_duration_s")
+    if duration is not None:
+        if not isinstance(duration, (int, float)) or isinstance(duration, bool):
+            raise ValueError("planned_duration_s must be a number")
+        if float(duration) < 0:
+            raise ValueError("planned_duration_s must be >= 0")
+        planned_duration_s = float(duration)
+    else:
+        planned_duration_s = None
+
+    notes = session_payload.get("notes")
+    if notes is not None and not isinstance(notes, str):
+        raise ValueError("session notes must be a string")
+
+    return TrainingPlanSession(
+        week_number=week_number,
+        day_of_week=day_of_week,
+        focus=focus.strip() if isinstance(focus, str) else focus,
+        planned_distance_m=planned_distance_m,
+        planned_duration_s=planned_duration_s,
+        zones=zones.strip() if isinstance(zones, str) else zones,
+        notes=notes,
+    )
+
+
+async def _upsert_training_plan(
+    db: AsyncSession, arguments: dict[str, Any] | None
+) -> dict[str, Any]:
+    args = _args(arguments)
+    name = _require_str(args.get("name"), field="name", max_length=128)
+
+    goal = args.get("goal")
+    if goal is not None and not isinstance(goal, str):
+        raise ValueError("goal must be a string")
+    description = goal.strip() if isinstance(goal, str) else None
+    if description == "":
+        description = None
+
+    start = _parse_date(args.get("start_date"), field="start_date")
+    if start is None:
+        raise ValueError("start_date is required")
+    end = _parse_date(args.get("end_date"), field="end_date")
+    if end is not None and end < start:
+        raise ValueError("end_date must be on or after start_date")
+
+    weeks = args.get("weeks")
+    if not isinstance(weeks, list) or not weeks:
+        raise ValueError("weeks must be a non-empty array")
+
+    sessions: list[TrainingPlanSession] = []
+    seen_weeks: set[int] = set()
+    for week in weeks:
+        if not isinstance(week, dict):
+            raise ValueError("weeks items must be objects")
+        week_number = week.get("week_number")
+        if (
+            not isinstance(week_number, int)
+            or isinstance(week_number, bool)
+            or week_number < 1
+        ):
+            raise ValueError("week_number must be a positive integer")
+        if week_number in seen_weeks:
+            raise ValueError(f"duplicate week_number: {week_number}")
+        seen_weeks.add(week_number)
+
+        week_focus = week.get("focus")
+        if week_focus is not None and not isinstance(week_focus, str):
+            raise ValueError("week focus must be a string")
+
+        week_target_km = week.get("target_km")
+        if week_target_km is not None:
+            if not isinstance(week_target_km, (int, float)) or isinstance(
+                week_target_km, bool
+            ):
+                raise ValueError("week target_km must be a number")
+            if float(week_target_km) < 0:
+                raise ValueError("week target_km must be >= 0")
+
+        week_target_zones = week.get("target_zones")
+        if week_target_zones is not None and not isinstance(week_target_zones, str):
+            raise ValueError("week target_zones must be a string")
+
+        week_sessions = week.get("sessions")
+        if week_sessions is None:
+            week_sessions = []
+        if not isinstance(week_sessions, list):
+            raise ValueError("week sessions must be an array")
+
+        if week_sessions:
+            for session_payload in week_sessions:
+                if not isinstance(session_payload, dict):
+                    raise ValueError("session items must be objects")
+                sessions.append(
+                    _session_from_week_payload(
+                        week_number=week_number,
+                        week_focus=week_focus,
+                        week_target_zones=week_target_zones,
+                        session_payload=session_payload,
+                    )
+                )
+        else:
+            # Week metadata only — store a single placeholder session for the week.
+            sessions.append(
+                TrainingPlanSession(
+                    week_number=week_number,
+                    day_of_week=None,
+                    focus=week_focus.strip() if isinstance(week_focus, str) else week_focus,
+                    planned_distance_m=(
+                        float(week_target_km) * 1000.0
+                        if week_target_km is not None
+                        else None
+                    ),
+                    zones=(
+                        week_target_zones.strip()
+                        if isinstance(week_target_zones, str)
+                        else week_target_zones
+                    ),
+                )
+            )
+
+    if end is None and sessions:
+        max_week = max(s.week_number for s in sessions)
+        end = start + timedelta(days=(max_week * 7) - 1)
+
+    active_stmt = (
+        select(TrainingPlan)
+        .options(selectinload(TrainingPlan.sessions))
+        .where(TrainingPlan.status == "active")
+        .order_by(TrainingPlan.start_date.desc().nullslast(), TrainingPlan.id.desc())
+    )
+    active_plans = list((await db.execute(active_stmt)).scalars().all())
+
+    if active_plans:
+        plan = active_plans[0]
+        for extra in active_plans[1:]:
+            extra.status = "archived"
+        plan.name = name
+        plan.description = description
+        plan.start_date = start
+        plan.end_date = end
+        plan.status = "active"
+        plan.sessions = sessions
+    else:
+        plan = TrainingPlan(
+            name=name,
+            description=description,
+            start_date=start,
+            end_date=end,
+            status="active",
+            sessions=sessions,
+        )
+        db.add(plan)
+
+    await db.flush()
+    await db.refresh(plan, attribute_names=["sessions"])
+    # Re-load with ordering for a stable summary payload.
+    loaded = (
+        await db.execute(
+            select(TrainingPlan)
+            .options(selectinload(TrainingPlan.sessions))
+            .where(TrainingPlan.id == plan.id)
+        )
+    ).scalar_one()
+    return TrainingPlanOut.model_validate(loaded).model_dump(mode="json")
+
+
 async def _push_session_to_garmin(
     db: AsyncSession, arguments: dict[str, Any] | None
 ) -> dict[str, Any]:
@@ -474,14 +966,12 @@ async def call_tool(
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     cfg = settings or get_settings()
-    tools_by_name = {tool["name"]: tool for tool in _catalog(cfg)}
-    tool = tools_by_name.get(name)
+
+    if name in WRITE_TOOL_NAMES and not cfg.mcp_write_enabled:
+        raise McpWriteDisabledError()
+
+    tool = _TOOLS_BY_NAME.get(name)
     if tool is None:
-        # Distinguish unknown vs write-disabled
-        if any(t["name"] == name for t in WRITE_TOOL_CATALOG) and not cfg.mcp_write_enabled:
-            raise PermissionError(
-                f"Write tool {name} requires MCP_WRITE_ENABLED=true"
-            )
         raise LookupError(f"Unknown tool: {name}")
 
     require_scope(token, tool["required_scope"])
@@ -498,6 +988,12 @@ async def call_tool(
         return await _get_training_plan(db, arguments)
     if name == "get_daily_health":
         return await _get_daily_health(db, arguments)
+    if name == "update_activity":
+        return await _update_activity(db, arguments)
+    if name == "create_coaching_proposal":
+        return await _create_coaching_proposal(db, token, arguments)
+    if name == "upsert_training_plan":
+        return await _upsert_training_plan(db, arguments)
     if name == "push_session_to_garmin":
         return await _push_session_to_garmin(db, arguments)
     if name == "push_week_to_garmin":
@@ -508,9 +1004,11 @@ async def call_tool(
 
 __all__ = [
     "TOOL_CATALOG",
-    "READ_TOOL_CATALOG",
     "WRITE_TOOL_CATALOG",
+    "WRITE_TOOL_NAMES",
+    "WRITE_DISABLED_MESSAGE",
     "McpScopeError",
+    "McpWriteDisabledError",
     "call_tool",
     "list_tools_for_mcp",
 ]

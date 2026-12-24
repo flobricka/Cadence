@@ -2,7 +2,7 @@
 
 Lean self-hosted personal running & training web app, designed for a single-user OVH VPS.
 
-**PR 6 (`feat/readonly-mcp`)** adds a scoped, strictly read-only MCP server: `mcp_tokens` schema, session-authenticated token management, Bearer-gated `/mcp` JSON-RPC tools, and Sync & Settings UI — never unauthenticated on public HTTPS.
+Scoped MCP server: `mcp_tokens` schema, session-authenticated token management, Bearer-gated `/mcp` JSON-RPC tools (read by default; write tools opt-in via `MCP_WRITE_ENABLED`), and Sync & Settings UI — never unauthenticated on public HTTPS.
 
 ## Architecture
 
@@ -20,7 +20,7 @@ Internet → Caddy (TLS :443)
 | UI | Vite + React + TypeScript, Archivo, light/dark tokens |
 | API | Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic |
 | Auth | Argon2id password + WebAuthn passkeys + server-backed `HttpOnly` session cookies |
-| MCP | Separate auth surface: `MCP_ENABLED` gate + scoped `cad_mcp_…` Bearer tokens (SHA-256 at rest) |
+| MCP | Separate auth surface: `MCP_ENABLED` + optional `MCP_WRITE_ENABLED` + scoped `cad_mcp_…` Bearer tokens (SHA-256 at rest) |
 | Secrets at rest | Fernet (`integration_credentials.ciphertext`) |
 | Ingest | Garmin Connect Activities CSV + `.fit` via `fitdecode` |
 | Deploy | Multi-stage non-root Docker (Node + Python + Caddy), loopback binds |
@@ -69,18 +69,21 @@ Internet → Caddy (TLS :443)
 
 JSON-RPC 2.0 methods: `initialize`, `tools/list`, `tools/call`, `ping`.
 
-| Tool | Required scope | Notes |
+| Tool | Required scope | Gate |
 | --- | --- | --- |
-| `list_activities` | `read:activities` | |
-| `get_activity` | `read:activities` | |
-| `get_prs` | `read:prs` | |
-| `get_heatmap` | `read:activities` | |
-| `get_training_plan` | `read:plans` | |
-| `get_daily_health` | `read:health` | |
-| `push_session_to_garmin` | `write:plans` | Requires `MCP_WRITE_ENABLED=true` |
-| `push_week_to_garmin` | `write:plans` | Requires `MCP_WRITE_ENABLED=true` |
+| `list_activities` | `read:activities` | `MCP_ENABLED` |
+| `get_activity` | `read:activities` | `MCP_ENABLED` |
+| `get_prs` | `read:prs` | `MCP_ENABLED` |
+| `get_heatmap` | `read:activities` | `MCP_ENABLED` |
+| `get_training_plan` | `read:plans` | `MCP_ENABLED` |
+| `get_daily_health` | `read:health` | `MCP_ENABLED` |
+| `update_activity` | `write:activities` | `MCP_ENABLED` + `MCP_WRITE_ENABLED` |
+| `create_coaching_proposal` | `write:coaching` | `MCP_ENABLED` + `MCP_WRITE_ENABLED` |
+| `upsert_training_plan` | `write:plans` | `MCP_ENABLED` + `MCP_WRITE_ENABLED` |
+| `push_session_to_garmin` | `write:plans` | `MCP_ENABLED` + `MCP_WRITE_ENABLED` |
+| `push_week_to_garmin` | `write:plans` | `MCP_ENABLED` + `MCP_WRITE_ENABLED` |
 
-Tokens are created in **Sync & Settings**; plaintext is shown once; only SHA-256 digests are stored.
+Write tools are omitted from `tools/list` when `MCP_WRITE_ENABLED=false` (default) and `tools/call` returns JSON-RPC `-32003` with `"MCP write tools are disabled"`. Coaching proposals are always review-before-apply (never auto-applied). Tokens are created in **Sync & Settings**; plaintext is shown once; only SHA-256 digests are stored.
 
 ### Garmin Workout Push (OVH IP fallback)
 
@@ -151,8 +154,7 @@ npm run build
 
 1. Point DNS at the VPS; set `CADENCE_DOMAIN` in `.env`.
 2. Copy `.env.example` → `.env` with strong `SECRET_KEY`, `FERNET_KEY`, and `POSTGRES_PASSWORD` (compose fails closed if unset). Set `COOKIE_SECURE=true` and `CADENCE_DOMAIN`. For `APP_ENV=production`, placeholder secrets and `COOKIE_SECURE=false` are rejected at startup.
-3. Leave `MCP_ENABLED=false` unless you intentionally enable the MCP surface.
-   Keep `MCP_WRITE_ENABLED=false` unless you need write tools (Garmin push).
+3. Leave `MCP_ENABLED=false` (and `MCP_WRITE_ENABLED=false`) unless you intentionally enable the MCP surface.
 4. `docker compose up -d --build` — builds SPA into the Caddy image; app & Postgres listen on `127.0.0.1` only. Postgres 18 data volume mounts at `/var/lib/postgresql` (not `.../data`).
 5. `docker compose exec app alembic upgrade head`
 6. `docker compose exec app cadence bootstrap-owner --username <you>`
