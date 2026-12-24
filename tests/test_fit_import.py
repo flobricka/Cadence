@@ -84,6 +84,8 @@ async def test_csv_then_fit_upgrades_without_duplicate(
         )
     ).scalar_one()
     assert activity.source == "fit"
+    # Meaningful CSV title must survive FIT upgrade (device product names must not win).
+    assert activity.title == "Morning 5K"
     assert activity.has_streams is True
     assert activity.stream is not None
     assert activity.stream.splits
