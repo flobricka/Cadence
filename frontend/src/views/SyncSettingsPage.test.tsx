@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -145,6 +145,11 @@ const { ApiErrorMock, apiMock } = vi.hoisted(() => {
       })),
       createMcpToken: vi.fn(),
       revokeMcpToken: vi.fn(),
+      garminPushStatus: vi.fn(),
+      garminPushConnect: vi.fn(),
+      garminPushVerifyMfa: vi.fn(),
+      garminPushImportToken: vi.fn(),
+      garminPushDisconnect: vi.fn(),
     },
   };
 });
@@ -172,6 +177,12 @@ describe("SyncSettingsPage Garmin flows", () => {
     passkeyLib.passkeysSupported.mockReturnValue(true);
     apiMock.listPasskeys.mockResolvedValue({ items: [] });
     apiMock.listMcpTokens.mockResolvedValue({ items: [] });
+    apiMock.garminPushStatus.mockResolvedValue({
+      status: "disconnected",
+      source: null,
+      expires_at: null,
+      updated_at: null,
+    });
     apiMock.garminStatus.mockResolvedValue(disconnectedStatus);
     apiMock.storeGarminKey.mockResolvedValue({
       detail: "Garmin Personal API key stored encrypted at rest.",
@@ -217,7 +228,8 @@ describe("SyncSettingsPage Garmin flows", () => {
 
     const keyInput = screen.getByLabelText("Garmin Personal API key");
     await userEvent.type(keyInput, "super-secret-garmin-key");
-    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const personal = screen.getByLabelText(/^Garmin$/i);
+    await userEvent.click(within(personal).getByRole("button", { name: "Connect" }));
 
     await waitFor(() => {
       expect(apiMock.storeGarminKey).toHaveBeenCalledWith(
@@ -409,6 +421,121 @@ describe("SyncSettingsPage Garmin flows", () => {
     });
     expect(await screen.findByText(/MCP token revoked/i)).toBeInTheDocument();
     expect(screen.getByText("Revoked")).toBeInTheDocument();
+  });
+});
+
+describe("SyncSettingsPage Garmin Workout Push", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    passkeyLib.passkeysSupported.mockReturnValue(true);
+    apiMock.listPasskeys.mockResolvedValue({ items: [] });
+    apiMock.listMcpTokens.mockResolvedValue({ items: [] });
+    apiMock.garminStatus.mockResolvedValue(disconnectedStatus);
+    apiMock.garminPushStatus.mockResolvedValue({
+      status: "disconnected",
+      source: null,
+      expires_at: null,
+      updated_at: null,
+    });
+  });
+
+  function renderPage() {
+    return render(
+      <MemoryRouter>
+        <AuthProvider>
+          <SyncSettingsPage />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  it("connects with inline MFA", async () => {
+    const user = userEvent.setup();
+    apiMock.garminPushConnect.mockResolvedValue({
+      status: "pending_mfa",
+      source: "credentials",
+      expires_at: null,
+      mfa_ticket: "ticket-abc",
+    });
+    apiMock.garminPushVerifyMfa.mockResolvedValue({
+      status: "connected",
+      source: "credentials",
+      expires_at: null,
+    });
+    apiMock.garminPushStatus
+      .mockResolvedValueOnce({
+        status: "disconnected",
+        source: null,
+        expires_at: null,
+        updated_at: null,
+      })
+      .mockResolvedValue({
+        status: "connected",
+        source: "credentials",
+        expires_at: null,
+        updated_at: "2026-12-24T00:00:00Z",
+      });
+
+    renderPage();
+    const section = await screen.findByLabelText(/Garmin Workout Push/i);
+    await user.click(within(section).getByRole("button", { name: "Connect" }));
+    await user.type(screen.getByLabelText("Garmin account email"), "flo@example.com");
+    await user.type(screen.getByLabelText("Garmin account password"), "secret-pass");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    await waitFor(() => {
+      expect(apiMock.garminPushConnect).toHaveBeenCalledWith("flo@example.com", "secret-pass");
+    });
+
+    await user.type(screen.getByLabelText("Garmin MFA code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await waitFor(() => {
+      expect(apiMock.garminPushVerifyMfa).toHaveBeenCalledWith("ticket-abc", "123456");
+    });
+    expect(await screen.findByText(/Garmin Workout Push connected/i)).toBeInTheDocument();
+  });
+
+  it("imports a token bundle without echoing secrets", async () => {
+    const user = userEvent.setup();
+    const secret = '{"di_token":"super-secret-token","di_refresh_token":"r","di_client_id":"c"}';
+    apiMock.garminPushImportToken.mockResolvedValue({
+      status: "connected",
+      source: "token_bundle",
+      expires_at: "2027-01-01T00:00:00Z",
+    });
+    apiMock.garminPushStatus
+      .mockResolvedValueOnce({
+        status: "disconnected",
+        source: null,
+        expires_at: null,
+        updated_at: null,
+      })
+      .mockResolvedValue({
+        status: "connected",
+        source: "token_bundle",
+        expires_at: "2027-01-01T00:00:00Z",
+        updated_at: "2026-12-24T00:00:00Z",
+      });
+
+    renderPage();
+    await screen.findByLabelText(/Garmin Workout Push/i);
+    await user.click(screen.getByRole("button", { name: /OVH IP blocked/i }));
+    const bundleInput = screen.getByLabelText("Garmin token bundle");
+    // userEvent.type treats `{` as special keyboard syntax; fire change for JSON paste.
+    fireEvent.change(bundleInput, { target: { value: secret } });
+    await user.click(screen.getByRole("button", { name: "Import bundle" }));
+
+    await waitFor(() => {
+      expect(apiMock.garminPushImportToken).toHaveBeenCalledWith(secret);
+    });
+    await waitFor(() => {
+      expect(apiMock.garminPushStatus.mock.calls.length).toBeGreaterThan(1);
+    });
+    const section = screen.getByLabelText(/Garmin Workout Push/i);
+    expect(await within(section).findByText(/^Connected$/)).toBeInTheDocument();
+    expect(within(section).getByText(/Token bundle active/i)).toBeInTheDocument();
+    expect(screen.queryByText("super-secret-token")).not.toBeInTheDocument();
   });
 });
 

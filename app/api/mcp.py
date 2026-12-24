@@ -27,7 +27,7 @@ router = APIRouter(tags=["mcp"])
 SERVER_INFO = {
     "name": "cadence",
     "version": "0.1.0",
-    "title": "Cadence Read-Only MCP",
+    "title": "Cadence MCP",
 }
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -201,6 +201,17 @@ async def _dispatch_one(
                 data={"scope": exc.required},
             ),
         ).model_dump(exclude_none=True)
+    except PermissionError as exc:
+        if is_notification:
+            return None
+        return JsonRpcResponse(
+            id=req_id,
+            error=JsonRpcError(
+                code=FORBIDDEN_SCOPE,
+                message=str(exc),
+                data={"required": "MCP_WRITE_ENABLED"},
+            ),
+        ).model_dump(exclude_none=True)
     except ValueError as exc:
         if is_notification:
             return None
@@ -253,8 +264,8 @@ async def _handle_method(
             },
             "serverInfo": SERVER_INFO,
             "instructions": (
-                "Cadence exposes strictly read-only training tools. "
-                "Each tool requires a matching scoped Bearer token scope."
+                "Cadence exposes scoped training tools over Bearer auth. "
+                "Write tools require MCP_WRITE_ENABLED and write:* scopes."
             ),
         }
 
@@ -265,7 +276,7 @@ async def _handle_method(
         return {}
 
     if method == "tools/list":
-        return {"tools": mcp_tools.list_tools_for_mcp()}
+        return {"tools": mcp_tools.list_tools_for_mcp(settings)}
 
     if method == "tools/call":
         if not isinstance(params, dict):

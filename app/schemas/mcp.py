@@ -10,9 +10,20 @@ MCP_SCOPES = (
     "read:prs",
     "read:plans",
     "read:health",
+    "write:plans",
+    "write:activities",
+    "write:coaching",
 )
 
-McpScope = Literal["read:activities", "read:prs", "read:plans", "read:health"]
+McpScope = Literal[
+    "read:activities",
+    "read:prs",
+    "read:plans",
+    "read:health",
+    "write:plans",
+    "write:activities",
+    "write:coaching",
+]
 
 
 class McpTokenCreate(BaseModel):

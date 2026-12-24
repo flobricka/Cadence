@@ -52,9 +52,16 @@ Internet → Caddy (TLS :443)
 | POST | `/integrations/garmin/key` | session |
 | DELETE | `/integrations/garmin/key` | session |
 | POST | `/integrations/garmin/sync` | session |
+| GET | `/garmin-push/status` | session |
+| POST | `/garmin-push/connect` | session |
+| POST | `/garmin-push/verify-mfa` | session |
+| POST | `/garmin-push/import-token` | session |
+| DELETE | `/garmin-push/connection` | session |
+| POST | `/plans/sessions/{id}/push-garmin` | session |
+| POST | `/plans/{id}/weeks/{n}/push-garmin` | session |
 | GET / POST / DELETE | `/mcp/tokens`, `/mcp/tokens/{id}` | session |
 
-### Read-only MCP (`/mcp`)
+### MCP (`/mcp`)
 
 | Method | Path | Auth |
 | --- | --- | --- |
@@ -62,16 +69,31 @@ Internet → Caddy (TLS :443)
 
 JSON-RPC 2.0 methods: `initialize`, `tools/list`, `tools/call`, `ping`.
 
-| Tool | Required scope |
-| --- | --- |
-| `list_activities` | `read:activities` |
-| `get_activity` | `read:activities` |
-| `get_prs` | `read:prs` |
-| `get_heatmap` | `read:activities` |
-| `get_training_plan` | `read:plans` |
-| `get_daily_health` | `read:health` |
+| Tool | Required scope | Notes |
+| --- | --- | --- |
+| `list_activities` | `read:activities` | |
+| `get_activity` | `read:activities` | |
+| `get_prs` | `read:prs` | |
+| `get_heatmap` | `read:activities` | |
+| `get_training_plan` | `read:plans` | |
+| `get_daily_health` | `read:health` | |
+| `push_session_to_garmin` | `write:plans` | Requires `MCP_WRITE_ENABLED=true` |
+| `push_week_to_garmin` | `write:plans` | Requires `MCP_WRITE_ENABLED=true` |
 
-Zero write/mutation tools. Tokens are created in **Sync & Settings**; plaintext is shown once; only SHA-256 digests are stored.
+Tokens are created in **Sync & Settings**; plaintext is shown once; only SHA-256 digests are stored.
+
+### Garmin Workout Push (OVH IP fallback)
+
+Garmin SSO sometimes blocks datacenter IPs. On a home computer:
+
+```bash
+pip install 'garminconnect>=0.3.22'
+python scripts/export_garmin_tokens.py --out garmin_tokens.json
+```
+
+Then in **Sync & settings → Garmin Workout Push**, paste or upload the JSON
+(or `--base64` output). Cadence encrypts it with `FERNET_KEY` and never echoes
+the raw tokens. Session passwords are never stored.
 
 ### SPA views
 
@@ -79,7 +101,7 @@ Zero write/mutation tools. Tokens are created in **Sync & Settings**; plaintext 
 2. **Races** (`/kpis`): 5K / 10K / half against the 2027 goals as lanes, pace band, longest activity and biggest climb
 3. **Activities** (`/activities`): by month, filtered by sport; each one replays on its route with linked pace, heart-rate and elevation charts, zones and splits
 4. **Plan** (`/plan`): current week, coaching suggestions (review before apply), session calendar, road to the 2027 half
-5. **Settings** (`/sync`): Garmin Personal API, sync, CSV/FIT import, JSON export, passkeys, **read-only MCP tokens**, appearance
+5. **Settings** (`/sync`): Garmin Personal API, **Garmin Workout Push**, sync, CSV/FIT import, JSON export, passkeys, MCP tokens, appearance
 
 ## Local development
 
@@ -129,7 +151,8 @@ npm run build
 
 1. Point DNS at the VPS; set `CADENCE_DOMAIN` in `.env`.
 2. Copy `.env.example` → `.env` with strong `SECRET_KEY`, `FERNET_KEY`, and `POSTGRES_PASSWORD` (compose fails closed if unset). Set `COOKIE_SECURE=true` and `CADENCE_DOMAIN`. For `APP_ENV=production`, placeholder secrets and `COOKIE_SECURE=false` are rejected at startup.
-3. Leave `MCP_ENABLED=false` unless you intentionally enable the read-only MCP surface.
+3. Leave `MCP_ENABLED=false` unless you intentionally enable the MCP surface.
+   Keep `MCP_WRITE_ENABLED=false` unless you need write tools (Garmin push).
 4. `docker compose up -d --build` — builds SPA into the Caddy image; app & Postgres listen on `127.0.0.1` only. Postgres 18 data volume mounts at `/var/lib/postgresql` (not `.../data`).
 5. `docker compose exec app alembic upgrade head`
 6. `docker compose exec app cadence bootstrap-owner --username <you>`

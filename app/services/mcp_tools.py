@@ -1,4 +1,4 @@
-"""Strictly read-only MCP tool handlers (zero write/mutation tools)."""
+"""MCP tool handlers — read tools always; write tools when MCP_WRITE_ENABLED."""
 
 from __future__ import annotations
 
@@ -18,11 +18,12 @@ from app.schemas.activity import ActivityDetail, ActivityStreamOut, ActivitySumm
 from app.schemas.analytics import DaySquareOut, HeatmapOut
 from app.schemas.prs import EffortOut, PRReportOut
 from app.schemas.training_plan import TrainingPlanOut
+from app.services.garmin_push import GarminPushError, push_session_by_id, push_week
 from app.services.heatmap import build_heatmap
 from app.services.mcp_tokens import McpScopeError, require_scope
 from app.services.prs import compute_prs
 
-TOOL_CATALOG: list[dict[str, Any]] = [
+READ_TOOL_CATALOG: list[dict[str, Any]] = [
     {
         "name": "list_activities",
         "description": (
@@ -151,10 +152,64 @@ TOOL_CATALOG: list[dict[str, Any]] = [
     },
 ]
 
-_TOOLS_BY_NAME = {tool["name"]: tool for tool in TOOL_CATALOG}
+WRITE_TOOL_CATALOG: list[dict[str, Any]] = [
+    {
+        "name": "push_session_to_garmin",
+        "description": (
+            "Push one training-plan session to Garmin Connect as a structured "
+            "workout and schedule it on the session date (syncs to the watch). "
+            "Requires scope write:plans. Opt-in via MCP_WRITE_ENABLED."
+        ),
+        "required_scope": "write:plans",
+        "write": True,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "integer", "minimum": 1},
+            },
+            "required": ["session_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "push_week_to_garmin",
+        "description": (
+            "Push every session in a training-plan week to Garmin Connect "
+            "(upload + schedule). Requires scope write:plans. "
+            "Opt-in via MCP_WRITE_ENABLED."
+        ),
+        "required_scope": "write:plans",
+        "write": True,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "week_number": {"type": "integer", "minimum": 1},
+                "plan_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Optional plan id; omit for the active plan",
+                },
+            },
+            "required": ["week_number"],
+            "additionalProperties": False,
+        },
+    },
+]
 
 
-def list_tools_for_mcp() -> list[dict[str, Any]]:
+def _catalog(settings: Settings | None = None) -> list[dict[str, Any]]:
+    cfg = settings or get_settings()
+    tools = list(READ_TOOL_CATALOG)
+    if cfg.mcp_write_enabled:
+        tools.extend(WRITE_TOOL_CATALOG)
+    return tools
+
+
+# Back-compat alias used by tests / imports
+TOOL_CATALOG = READ_TOOL_CATALOG + WRITE_TOOL_CATALOG
+
+
+def list_tools_for_mcp(settings: Settings | None = None) -> list[dict[str, Any]]:
     """Public tools/list payload — names, descriptions, schemas only (no scopes)."""
     return [
         {
@@ -162,7 +217,7 @@ def list_tools_for_mcp() -> list[dict[str, Any]]:
             "description": tool["description"],
             "inputSchema": tool["inputSchema"],
         }
-        for tool in TOOL_CATALOG
+        for tool in _catalog(settings)
     ]
 
 
@@ -374,6 +429,42 @@ async def _get_daily_health(
     return {"items": items, "count": len(items)}
 
 
+async def _push_session_to_garmin(
+    db: AsyncSession, arguments: dict[str, Any] | None
+) -> dict[str, Any]:
+    args = _args(arguments)
+    session_id = args.get("session_id")
+    if not isinstance(session_id, int) or isinstance(session_id, bool) or session_id < 1:
+        raise ValueError("session_id must be a positive integer")
+    try:
+        result = await push_session_by_id(db, session_id)
+    except GarminPushError as exc:
+        raise ValueError(exc.detail) from exc
+    return result.to_dict()
+
+
+async def _push_week_to_garmin(
+    db: AsyncSession, arguments: dict[str, Any] | None
+) -> dict[str, Any]:
+    args = _args(arguments)
+    week_number = args.get("week_number")
+    if (
+        not isinstance(week_number, int)
+        or isinstance(week_number, bool)
+        or week_number < 1
+    ):
+        raise ValueError("week_number must be a positive integer")
+    plan_id = args.get("plan_id")
+    if plan_id is not None and (
+        not isinstance(plan_id, int) or isinstance(plan_id, bool) or plan_id < 1
+    ):
+        raise ValueError("plan_id must be a positive integer")
+    try:
+        return await push_week(db, plan_id=plan_id, week_number=week_number)
+    except GarminPushError as exc:
+        raise ValueError(exc.detail) from exc
+
+
 async def call_tool(
     db: AsyncSession,
     token: McpToken,
@@ -382,12 +473,18 @@ async def call_tool(
     arguments: dict[str, Any] | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    tool = _TOOLS_BY_NAME.get(name)
+    cfg = settings or get_settings()
+    tools_by_name = {tool["name"]: tool for tool in _catalog(cfg)}
+    tool = tools_by_name.get(name)
     if tool is None:
+        # Distinguish unknown vs write-disabled
+        if any(t["name"] == name for t in WRITE_TOOL_CATALOG) and not cfg.mcp_write_enabled:
+            raise PermissionError(
+                f"Write tool {name} requires MCP_WRITE_ENABLED=true"
+            )
         raise LookupError(f"Unknown tool: {name}")
 
     require_scope(token, tool["required_scope"])
-    cfg = settings or get_settings()
 
     if name == "list_activities":
         return await _list_activities(db, arguments)
@@ -401,12 +498,18 @@ async def call_tool(
         return await _get_training_plan(db, arguments)
     if name == "get_daily_health":
         return await _get_daily_health(db, arguments)
+    if name == "push_session_to_garmin":
+        return await _push_session_to_garmin(db, arguments)
+    if name == "push_week_to_garmin":
+        return await _push_week_to_garmin(db, arguments)
 
     raise LookupError(f"Unknown tool: {name}")
 
 
 __all__ = [
     "TOOL_CATALOG",
+    "READ_TOOL_CATALOG",
+    "WRITE_TOOL_CATALOG",
     "McpScopeError",
     "call_tool",
     "list_tools_for_mcp",

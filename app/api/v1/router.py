@@ -15,6 +15,7 @@ from app.api.v1 import (
     dashboard,
     export,
     garmin,
+    garmin_push,
     health,
     imports,
     mcp_tokens,
@@ -36,4 +37,5 @@ api_router.include_router(export.router)
 api_router.include_router(training_plans.router)
 api_router.include_router(coaching.router)
 api_router.include_router(garmin.router)
+api_router.include_router(garmin_push.router)
 api_router.include_router(mcp_tokens.router)

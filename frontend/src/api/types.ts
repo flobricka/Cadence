@@ -136,6 +136,10 @@ export interface TrainingPlanSession {
   zones: string | null;
   notes: string | null;
   completed_activity_id: number | null;
+  garmin_workout_id?: string | null;
+  garmin_scheduled_date?: string | null;
+  garmin_pushed_at?: string | null;
+  garmin_push_error?: string | null;
   created_at: string;
 }
 
@@ -265,7 +269,55 @@ export interface PasskeyList {
   items: Passkey[];
 }
 
-export type McpScope = "read:activities" | "read:prs" | "read:plans" | "read:health";
+export type GarminPushStatus =
+  | "connected"
+  | "pending_mfa"
+  | "expired"
+  | "disconnected";
+
+export type GarminPushSource = "credentials" | "token_bundle";
+
+export interface GarminPushConnectionStatus {
+  status: GarminPushStatus;
+  source: GarminPushSource | null;
+  expires_at: string | null;
+  updated_at: string | null;
+  mfa_pending?: boolean;
+}
+
+export interface GarminPushConnectResult {
+  status: GarminPushStatus;
+  source: GarminPushSource | null;
+  expires_at: string | null;
+  mfa_ticket?: string | null;
+}
+
+export interface GarminPushSessionResult {
+  session_id: number;
+  ok: boolean;
+  garmin_workout_id: string | null;
+  garmin_scheduled_date: string | null;
+  garmin_pushed_at: string | null;
+  error: string | null;
+  detail?: string | null;
+}
+
+export interface GarminPushWeekResult {
+  plan_id: number;
+  week_number: number;
+  pushed: number;
+  failed: number;
+  results: GarminPushSessionResult[];
+}
+
+export type McpScope =
+  | "read:activities"
+  | "read:prs"
+  | "read:plans"
+  | "read:health"
+  | "write:plans"
+  | "write:activities"
+  | "write:coaching";
 
 export interface McpToken {
   id: number;

@@ -1,12 +1,19 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { api } from "../api/client";
-import type { AiProposal, TrainingPlan, TrainingPlanSession } from "../api/types";
+import { ApiError, api } from "../api/client";
+import type {
+  AiProposal,
+  GarminPushConnectionStatus,
+  TrainingPlan,
+  TrainingPlanSession,
+} from "../api/types";
 import { Problem, Toast, type ToastMessage } from "../components/Feedback";
+import { GarminPushButton } from "../components/GarminPushButton";
 import { CheckIcon } from "../layout/icons";
 import { addDays, dayKey, parseDay, startOfWeek } from "../lib/dates";
 import { dayName, formatDate, formatDuration, formatKmShort, formatPace } from "../lib/format";
+import { pushStateForSession } from "../lib/garminPush";
 import { planPosition, sessionDate, type PlanPosition } from "../lib/planCalendar";
 import { sortPlanSessions } from "../lib/planSessions";
 import { useLoad } from "../lib/useLoad";
@@ -98,10 +105,22 @@ function Calendar({
   plan,
   weeks,
   position,
+  pushConnected,
+  busySessionId,
+  busyWeek,
+  sessionErrors,
+  onPushSession,
+  onPushWeek,
 }: {
   plan: TrainingPlan;
   weeks: Week[];
   position: PlanPosition;
+  pushConnected: boolean;
+  busySessionId: number | null;
+  busyWeek: number | null;
+  sessionErrors: Record<number, string>;
+  onPushSession: (sessionId: number) => void;
+  onPushWeek: (weekNumber: number) => void;
 }) {
   const start = parseDay(plan.start_date);
   const today = dayKey(new Date());
@@ -109,76 +128,130 @@ function Calendar({
   const columns = [1, 2, 3, 4, 5, 6, 7, ...(loose ? [null] : [])];
 
   return (
-    <table className="calendar">
-      <caption className="sr-only">{plan.name}, sessions by week and day</caption>
-      <colgroup>
-        <col className="week-col" />
-        {columns.map((d) => (
-          <col key={d ?? "any"} />
-        ))}
-      </colgroup>
-      <thead>
-        <tr>
-          <th scope="col">
-            <span className="sr-only">Week</span>
-          </th>
+    <>
+      {!pushConnected ? (
+        <p className="garmin-push-banner soft">
+          <Link to="/sync">Connect Garmin Workout Push in Sync &amp; settings</Link>
+          {" to send workouts."}
+        </p>
+      ) : null}
+      <table className="calendar">
+        <caption className="sr-only">{plan.name}, sessions by week and day</caption>
+        <colgroup>
+          <col className="week-col" />
           {columns.map((d) => (
-            <th scope="col" key={d ?? "any"}>
-              {d ? dayName(d) : "Any day"}
-            </th>
+            <col key={d ?? "any"} />
           ))}
-        </tr>
-      </thead>
-      <tbody>
-        {weeks.map((week) => {
-          const monday = start ? addDays(startOfWeek(start), (week.number - 1) * 7) : null;
-          return (
-            <tr key={week.number}>
-              <th scope="row">
-                Week {week.number}
-                <small className="num">{formatKmShort(week.planned)}</small>
-                {position.phase === "active" && week.number === position.week ? (
-                  <small>
-                    <strong>This week</strong>
-                  </small>
-                ) : null}
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col">
+              <span className="sr-only">Week</span>
+            </th>
+            {columns.map((d) => (
+              <th scope="col" key={d ?? "any"}>
+                {d ? dayName(d) : "Any day"}
               </th>
-              {columns.map((d) => {
-                const sessions = week.sessions.filter((s) => s.day_of_week === d);
-                const date = monday && d ? addDays(monday, d - 1) : null;
-                const isToday = date != null && dayKey(date) === today;
-                const stamp = date ? `${isToday ? "Today, " : ""}${shortDate.format(date)}` : null;
-                if (!sessions.length) {
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {weeks.map((week) => {
+            const monday = start ? addDays(startOfWeek(start), (week.number - 1) * 7) : null;
+            const weekBusy = busyWeek === week.number;
+            const weekState = !pushConnected
+              ? "disabled"
+              : weekBusy
+                ? "sending"
+                : "ready";
+            return (
+              <tr key={week.number}>
+                <th scope="row">
+                  <div className="week-head">
+                    <div>
+                      Week {week.number}
+                      <small className="num">{formatKmShort(week.planned)}</small>
+                      {position.phase === "active" && week.number === position.week ? (
+                        <small>
+                          <strong>This week</strong>
+                        </small>
+                      ) : null}
+                    </div>
+                    <GarminPushButton
+                      state={weekState}
+                      labelReady="Send week"
+                      onClick={() => onPushWeek(week.number)}
+                      className="week-push"
+                    />
+                  </div>
+                </th>
+                {columns.map((d) => {
+                  const sessions = week.sessions.filter((s) => s.day_of_week === d);
+                  const date = monday && d ? addDays(monday, d - 1) : null;
+                  const isToday = date != null && dayKey(date) === today;
+                  const stamp = date ? `${isToday ? "Today, " : ""}${shortDate.format(date)}` : null;
+                  if (!sessions.length) {
+                    return (
+                      <td key={d ?? "any"} data-state="rest" data-today={isToday}>
+                        {isToday ? <small>Today, rest</small> : null}
+                      </td>
+                    );
+                  }
+                  const done = sessions.every((s) => s.completed_activity_id != null);
+                  const past = date != null && dayKey(date) < today;
                   return (
-                    <td key={d ?? "any"} data-state="rest" data-today={isToday}>
-                      {isToday ? <small>Today, rest</small> : null}
+                    <td
+                      key={d ?? "any"}
+                      data-state={done ? "done" : past ? "missed" : "planned"}
+                      data-today={isToday}
+                    >
+                      {stamp ? <small className="num">{stamp}</small> : null}
+                      {sessions.map((s) => (
+                        <Session
+                          key={s.id}
+                          session={s}
+                          past={past}
+                          pushConnected={pushConnected}
+                          busy={busySessionId === s.id || weekBusy}
+                          localError={sessionErrors[s.id]}
+                          onPush={() => onPushSession(s.id)}
+                        />
+                      ))}
                     </td>
                   );
-                }
-                const done = sessions.every((s) => s.completed_activity_id != null);
-                const past = date != null && dayKey(date) < today;
-                return (
-                  <td
-                    key={d ?? "any"}
-                    data-state={done ? "done" : past ? "missed" : "planned"}
-                    data-today={isToday}
-                  >
-                    {stamp ? <small className="num">{stamp}</small> : null}
-                    {sessions.map((s) => (
-                      <Session key={s.id} session={s} past={past} />
-                    ))}
-                  </td>
-                );
-              })}
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="sr-only" aria-live="polite" id="garmin-push-live" />
+    </>
   );
 }
 
-function Session({ session: s, past }: { session: TrainingPlanSession; past: boolean }) {
+function Session({
+  session: s,
+  past,
+  pushConnected,
+  busy,
+  localError,
+  onPush,
+}: {
+  session: TrainingPlanSession;
+  past: boolean;
+  pushConnected: boolean;
+  busy: boolean;
+  localError?: string;
+  onPush: () => void;
+}) {
+  const pushState = pushStateForSession(s, {
+    connected: pushConnected,
+    busy,
+    localError,
+  });
+  const errorText = localError || s.garmin_push_error || null;
+
   return (
     <>
       <span className="session-km num">
@@ -200,7 +273,19 @@ function Session({ session: s, past }: { session: TrainingPlanSession; past: boo
         ) : (
           <span className="soft">{s.zones}</span>
         )}
+        <GarminPushButton
+          state={pushState}
+          labelReady="Send to Garmin"
+          pushedAt={s.garmin_pushed_at}
+          errorReason={errorText}
+          onClick={onPush}
+        />
       </span>
+      {pushState === "error" && errorText ? (
+        <p className="garmin-push-error soft" role="status">
+          {errorText}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -287,7 +372,33 @@ export function TrainingPlanPage() {
   const [actingId, setActingId] = useState<number | null>(null);
   const [generating, setGenerating] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [pushStatus, setPushStatus] = useState<GarminPushConnectionStatus | null>(null);
+  const [busySessionId, setBusySessionId] = useState<number | null>(null);
+  const [busyWeek, setBusyWeek] = useState<number | null>(null);
+  const [sessionErrors, setSessionErrors] = useState<Record<number, string>>({});
   const closeToast = useCallback(() => setToast(null), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .garminPushStatus()
+      .then((status) => {
+        if (!cancelled) setPushStatus(status);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPushStatus({
+            status: "disconnected",
+            source: null,
+            expires_at: null,
+            updated_at: null,
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const items = plans.data?.items;
   const active = useMemo(
@@ -298,6 +409,69 @@ export function TrainingPlanPage() {
   const position = useMemo(() => (active ? planPosition(active) : null), [active]);
   const pending = (proposals.data?.items ?? []).filter((p) => p.status === "pending");
   const accepted = (proposals.data?.items ?? []).filter((p) => p.status === "accepted");
+  const pushConnected = pushStatus?.status === "connected";
+
+  function announce(text: string) {
+    const live = document.getElementById("garmin-push-live");
+    if (live) live.textContent = text;
+  }
+
+  async function onPushSession(sessionId: number) {
+    setBusySessionId(sessionId);
+    setSessionErrors((prev) => {
+      const next = { ...prev };
+      delete next[sessionId];
+      return next;
+    });
+    try {
+      const result = await api.pushSessionToGarmin(sessionId);
+      plans.reload();
+      if (result.ok) {
+        const msg = result.detail ?? "Sent to Garmin.";
+        setToast({ text: msg, tone: "good" });
+        announce(msg);
+      } else {
+        const err = result.error ?? "Push failed";
+        setSessionErrors((prev) => ({ ...prev, [sessionId]: err }));
+        setToast({ text: err, tone: "bad" });
+        announce(err);
+      }
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Could not send to Garmin.";
+      setSessionErrors((prev) => ({ ...prev, [sessionId]: msg }));
+      setToast({ text: msg, tone: "bad" });
+      announce(msg);
+    } finally {
+      setBusySessionId(null);
+    }
+  }
+
+  async function onPushWeek(weekNumber: number) {
+    if (!active) return;
+    setBusyWeek(weekNumber);
+    try {
+      const result = await api.pushWeekToGarmin(active.id, weekNumber);
+      plans.reload();
+      const failed = result.results.filter((r) => !r.ok);
+      for (const r of failed) {
+        if (r.error) {
+          setSessionErrors((prev) => ({ ...prev, [r.session_id]: r.error! }));
+        }
+      }
+      const msg =
+        result.failed === 0
+          ? `Week ${weekNumber}: ${result.pushed} sent to Garmin.`
+          : `Week ${weekNumber}: ${result.pushed} sent, ${result.failed} failed.`;
+      setToast({ text: msg, tone: result.failed ? "bad" : "good" });
+      announce(msg);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Could not send week to Garmin.";
+      setToast({ text: msg, tone: "bad" });
+      announce(msg);
+    } finally {
+      setBusyWeek(null);
+    }
+  }
 
   async function act(id: number, work: () => Promise<unknown>, done: string, touchesPlan: boolean) {
     setActingId(id);
@@ -431,7 +605,17 @@ export function TrainingPlanPage() {
                 {active.sessions.length} done
               </p>
             </div>
-            <Calendar plan={active} weeks={weeks} position={position} />
+            <Calendar
+              plan={active}
+              weeks={weeks}
+              position={position}
+              pushConnected={pushConnected}
+              busySessionId={busySessionId}
+              busyWeek={busyWeek}
+              sessionErrors={sessionErrors}
+              onPushSession={(id) => void onPushSession(id)}
+              onPushWeek={(n) => void onPushWeek(n)}
+            />
           </section>
         ) : null}
 
