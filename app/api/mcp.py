@@ -1,7 +1,8 @@
-"""Strictly read-only MCP JSON-RPC 2.0 / Streamable HTTP endpoint at /mcp.
+"""MCP JSON-RPC 2.0 / Streamable HTTP endpoint at /mcp.
 
 Euclid guardrail: never expose MCP unauthenticated on public HTTPS.
 Gated by MCP_ENABLED (404 when false) AND a valid scoped Bearer token.
+Write tools additionally require MCP_WRITE_ENABLED (default false).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from app.schemas.mcp import JsonRpcError, JsonRpcResponse
 from app.services import mcp_tokens as mcp_token_service
 from app.services import mcp_tools
 from app.services.mcp_tokens import McpAuthError, McpScopeError
+from app.services.mcp_tools import McpWriteDisabledError
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +29,7 @@ router = APIRouter(tags=["mcp"])
 SERVER_INFO = {
     "name": "cadence",
     "version": "0.1.0",
-    "title": "Cadence Read-Only MCP",
+    "title": "Cadence MCP",
 }
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -41,6 +43,7 @@ INTERNAL_ERROR = -32603
 # Application / auth codes (MCP-friendly range)
 AUTH_ERROR = -32001
 FORBIDDEN_SCOPE = -32003
+WRITE_DISABLED = -32003
 
 
 def _rpc_error(
@@ -190,6 +193,13 @@ async def _dispatch_one(
 
     try:
         result = await _handle_method(db, token, method=method, params=params, settings=settings)
+    except McpWriteDisabledError as exc:
+        if is_notification:
+            return None
+        return JsonRpcResponse(
+            id=req_id,
+            error=JsonRpcError(code=WRITE_DISABLED, message=exc.detail),
+        ).model_dump(exclude_none=True)
     except McpScopeError as exc:
         if is_notification:
             return None
@@ -246,6 +256,11 @@ async def _handle_method(
     settings: Any,
 ) -> Any:
     if method == "initialize":
+        write_note = (
+            "Write tools are enabled (MCP_WRITE_ENABLED)."
+            if settings.mcp_write_enabled
+            else "Write tools are disabled (MCP_WRITE_ENABLED=false)."
+        )
         return {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {
@@ -253,8 +268,9 @@ async def _handle_method(
             },
             "serverInfo": SERVER_INFO,
             "instructions": (
-                "Cadence exposes strictly read-only training tools. "
-                "Each tool requires a matching scoped Bearer token scope."
+                "Cadence exposes scoped training tools over Bearer auth. "
+                "Each tool requires a matching token scope. "
+                f"{write_note} Coaching proposals never auto-apply."
             ),
         }
 
@@ -265,7 +281,7 @@ async def _handle_method(
         return {}
 
     if method == "tools/list":
-        return {"tools": mcp_tools.list_tools_for_mcp()}
+        return {"tools": mcp_tools.list_tools_for_mcp(settings)}
 
     if method == "tools/call":
         if not isinstance(params, dict):
@@ -284,6 +300,8 @@ async def _handle_method(
                 arguments=arguments,
                 settings=settings,
             )
+        except McpWriteDisabledError:
+            raise
         except McpScopeError:
             raise
         except LookupError:

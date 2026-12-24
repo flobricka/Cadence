@@ -265,7 +265,14 @@ export interface PasskeyList {
   items: Passkey[];
 }
 
-export type McpScope = "read:activities" | "read:prs" | "read:plans" | "read:health";
+export type McpScope =
+  | "read:activities"
+  | "read:prs"
+  | "read:plans"
+  | "read:health"
+  | "write:activities"
+  | "write:plans"
+  | "write:coaching";
 
 export interface McpToken {
   id: number;
