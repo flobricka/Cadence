@@ -22,6 +22,7 @@ from app.api.v1 import (
     passkeys,
     prs,
     training_plans,
+    user_settings,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -39,3 +40,4 @@ api_router.include_router(coaching.router)
 api_router.include_router(garmin.router)
 api_router.include_router(garmin_push.router)
 api_router.include_router(mcp_tokens.router)
+api_router.include_router(user_settings.router)

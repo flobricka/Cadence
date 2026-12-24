@@ -70,3 +70,28 @@ async def test_heatmap_endpoint(auth_client: AsyncClient, db_session: AsyncSessi
     assert body["year"] == 2025
     assert body["total_activities"] == 1
     assert "quiet_weeks" in body
+
+
+@pytest.mark.asyncio
+async def test_heatmap_climb_and_sport(auth_client: AsyncClient, db_session: AsyncSession) -> None:
+    for sport, climb in [("running", 40), ("trail_running", 300), ("cycling", 150)]:
+        db_session.add(
+            Activity(
+                sport=sport,
+                title=sport,
+                start_time=datetime(2025, 3, 3, 9, 0, tzinfo=UTC),
+                distance_m=8000,
+                duration_s=2400,
+                elevation_gain_m=climb,
+                source="csv",
+                has_streams=False,
+            )
+        )
+    await db_session.commit()
+    url = "/api/v1/analytics/heatmap?year=2025"
+    everything = (await auth_client.get(url)).json()
+    assert everything["total_elevation_m"] == 490
+    runs = (await auth_client.get(f"{url}&sport=running")).json()
+    assert runs["total_activities"] == 2
+    assert runs["total_elevation_m"] == 340
+    assert (await auth_client.get(f"{url}&sport=chess")).status_code == 422

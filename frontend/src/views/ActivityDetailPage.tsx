@@ -3,21 +3,28 @@ import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { ActivityDetail } from "../api/types";
+import { Choice } from "../components/Choice";
 import { Problem } from "../components/Feedback";
+import { GapStrip } from "../components/GapStrip";
 import { RouteMap } from "../components/RouteMap";
 import { RunStrips } from "../components/RunStrips";
 import { PauseIcon, PlayIcon } from "../layout/icons";
 import { aerobicTeLabel } from "../lib/analytics";
 import {
+  formatClimb,
+  formatDistance,
+  formatDistanceExact,
   formatDuration,
-  formatKm,
-  formatKmShort,
   formatPace,
+  formatPaceClock,
   isRun,
   sportLabel,
   stepsPerMinute,
 } from "../lib/format";
 import { readStream, ZONE_LIMITS, zoneShares, type RunSample } from "../lib/runStream";
+import { distanceAt, gapWords } from "../lib/ghost";
+import { currentUnit, paceInUnit, toUnit } from "../lib/units";
+import { useGhost } from "../lib/useGhost";
 import { useLoad } from "../lib/useLoad";
 
 interface SplitRow {
@@ -67,11 +74,11 @@ function halvesTitle(rows: SplitRow[]): string {
   const first = meanPace(paced.slice(0, mid));
   const second = meanPace(paced.slice(mid));
   if (first == null || second == null) return "Lap by lap";
-  const diff = Math.round(first - second);
+  const diff = Math.round(paceInUnit(first - second));
   if (Math.abs(diff) < 3) return "Even from start to finish";
   return diff > 0
-    ? `Second half ${diff} s per km faster`
-    : `Second half ${-diff} s per km slower`;
+    ? `Second half ${diff} s per ${currentUnit()} faster`
+    : `Second half ${-diff} s per ${currentUnit()} slower`;
 }
 
 /** Playback, scrubbing and hover all move the same sample index. */
@@ -114,6 +121,8 @@ function Replay({ activity, samples }: { activity: ActivityDetail; samples: RunS
   const now = samples[index];
   const steps = stepsPerMinute(activity.sport, now?.cadence);
   const run = isRun(activity.sport);
+  const race = useGhost(activity, samples);
+  const gap = race.ghost?.gap[index] ?? null;
   const hasRoute = samples.some((s) => s.lat != null);
 
   return (
@@ -121,7 +130,13 @@ function Replay({ activity, samples }: { activity: ActivityDetail; samples: RunS
       <section className="field" aria-label="Activity">
         <div className={hasRoute ? "wrap run-hero" : "wrap"}>
           <Summary activity={activity} />
-          <RouteMap samples={samples} index={index} playing={playing} cadence={steps} />
+          <RouteMap
+            samples={samples}
+            index={index}
+            playing={playing}
+            cadence={steps}
+            ghostAt={race.ghost ? distanceAt(race.ghost.marks, now?.s ?? 0) : null}
+          />
         </div>
       </section>
 
@@ -133,8 +148,8 @@ function Replay({ activity, samples }: { activity: ActivityDetail; samples: RunS
           </button>
           <div className="readout num">
             <div>
-              <b>{((now?.d ?? 0) / 1000).toFixed(2)}</b>
-              <span>km</span>
+              <b>{toUnit(now?.d ?? 0).toFixed(2)}</b>
+              <span>{currentUnit()}</span>
             </div>
             <div>
               <b>{formatDuration(now?.s)}</b>
@@ -142,8 +157,8 @@ function Replay({ activity, samples }: { activity: ActivityDetail; samples: RunS
             </div>
             {now?.pace != null ? (
               <div>
-                <b>{formatPace(now.pace).replace("/km", "")}</b>
-                <span>per km</span>
+                <b>{formatPaceClock(now.pace)}</b>
+                <span>per {currentUnit()}</span>
               </div>
             ) : null}
             {now?.hr != null ? (
@@ -159,6 +174,15 @@ function Replay({ activity, samples }: { activity: ActivityDetail; samples: RunS
               </div>
             ) : null}
           </div>
+          {race.options.length > 1 ? (
+            <div className="race-pick">
+              <span aria-hidden="true">Race against</span>
+              <Choice label="Race against" options={race.options} value={race.picked} onChange={race.pick} />
+              <b className="num" data-lead={gap == null ? undefined : gap >= 0}>
+                {race.waiting ? "Loading…" : race.ghost ? gapWords(gap) : (race.error ?? "")}
+              </b>
+            </div>
+          ) : null}
           <input
             type="range"
             className="scrub"
@@ -167,7 +191,9 @@ function Replay({ activity, samples }: { activity: ActivityDetail; samples: RunS
             value={index}
             onChange={(e) => pick(Number(e.target.value))}
             aria-label="Point in the activity"
-            aria-valuetext={`${((now?.d ?? 0) / 1000).toFixed(2)} km, ${formatDuration(now?.s)}`}
+            aria-valuetext={[formatDistanceExact(now?.d ?? 0), formatDuration(now?.s), race.ghost ? gapWords(gap) : ""]
+              .filter(Boolean)
+              .join(", ")}
           />
         </div>
       </div>
@@ -179,6 +205,11 @@ function Replay({ activity, samples }: { activity: ActivityDetail; samples: RunS
           avgPace={activity.avg_pace_s_per_km}
           showPace
           onIndex={pick}
+          lead={({ width, pad }) =>
+            race.ghost ? (
+              <GapStrip samples={samples} gap={race.ghost.gap} name={race.ghost.name} index={index} width={width} pad={pad} />
+            ) : null
+          }
         />
       </section>
     </>
@@ -189,7 +220,7 @@ function Summary({ activity: a }: { activity: ActivityDetail }) {
   const steps = stepsPerMinute(a.sport, a.avg_cadence);
   const te = aerobicTeLabel(a.raw_summary);
   const facts: Array<[string, string]> = [];
-  if (a.distance_m) facts.push(["Distance", formatKm(a.distance_m)]);
+  if (a.distance_m) facts.push(["Distance", formatDistanceExact(a.distance_m)]);
   facts.push(["Time", formatDuration(a.duration_s)]);
   if (a.avg_pace_s_per_km) facts.push(["Average pace", formatPace(a.avg_pace_s_per_km)]);
   if (a.avg_hr != null) {
@@ -198,7 +229,7 @@ function Summary({ activity: a }: { activity: ActivityDetail }) {
       `${Math.round(a.avg_hr)}${a.max_hr != null ? ` / ${Math.round(a.max_hr)}` : ""}`,
     ]);
   }
-  if (a.elevation_gain_m != null) facts.push(["Climb", `${Math.round(a.elevation_gain_m)} m`]);
+  if (a.elevation_gain_m != null) facts.push(["Climb", formatClimb(a.elevation_gain_m)]);
   if (steps != null) facts.push([isRun(a.sport) ? "Steps a minute" : "Cadence", String(steps)]);
   if (te !== "—") facts.push(["Aerobic training effect", te]);
   if (a.calories != null && facts.length % 2 === 1) facts.push(["Calories", String(Math.round(a.calories))]);
@@ -373,7 +404,7 @@ export function ActivityDetailPage() {
                   return (
                     <tr key={split.index}>
                       <th scope="row">{split.index}</th>
-                      <td className="hide-s">{formatKmShort(split.distance_m)}</td>
+                      <td className="hide-s">{formatDistance(split.distance_m)}</td>
                       <td>
                         <strong>{formatPace(split.pace)}</strong>
                       </td>
@@ -394,7 +425,7 @@ export function ActivityDetailPage() {
                       </td>
                       <td className="right">{split.hr != null ? Math.round(split.hr) : "—"}</td>
                       <td className="right hide-s">
-                        {split.climb != null ? `${Math.round(split.climb)} m` : "—"}
+                        {formatClimb(split.climb)}
                       </td>
                     </tr>
                   );

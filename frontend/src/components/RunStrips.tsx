@@ -1,6 +1,7 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 
-import { formatPace } from "../lib/format";
+import { formatPace, formatPaceClock } from "../lib/format";
+import { currentUnit, heightUnit, paceInUnit, toHeight, toUnit, unitMetres } from "../lib/units";
 import { ZONE_LIMITS, type RunSample } from "../lib/runStream";
 import { useWidth } from "../lib/useSize";
 
@@ -10,6 +11,8 @@ interface RunStripsProps {
   avgPace: number | null;
   showPace: boolean;
   onIndex: (index: number) => void;
+  /** A chart drawn above the others, on the same distance axis. */
+  lead?: (size: { width: number; pad: number }) => ReactNode;
 }
 
 const PAD = 46;
@@ -94,13 +97,19 @@ function every(lo: number, hi: number, steps: number[]): number[] {
   return out;
 }
 
+/** The same, but round in the unit on screen: 8:30 a mile, not 8:27. */
+function everyIn(factor: number, lo: number, hi: number, steps: number[]): number[] {
+  return every(lo * factor, hi * factor, steps).map((v) => v / factor);
+}
+
 const readPace = (s: RunSample) => s.pace;
 const readHr = (s: RunSample) => s.hr;
 const readAlt = (s: RunSample) => s.altitude;
 const plain = (v: number) => String(Math.round(v));
-const paceLabel = (v: number) => formatPace(v).replace("/km", "");
+const paceLabel = formatPaceClock;
+const heightLabel = (v: number) => String(Math.round(toHeight(v)));
 
-export function RunStrips({ samples, index, avgPace, showPace, onIndex }: RunStripsProps) {
+export function RunStrips({ samples, index, avgPace, showPace, onIndex, lead }: RunStripsProps) {
   const { ref, width } = useWidth<HTMLDivElement>(1100);
   const total = samples.at(-1)?.d || 1;
 
@@ -114,17 +123,17 @@ export function RunStrips({ samples, index, avgPace, showPace, onIndex }: RunStr
     const hrr = range(hr);
     const ar = range(alt);
     return {
-      pace: pace.length > 1 ? { extent: [pr[0] - 6, pr[1] + 6] as [number, number], guides: every(pr[0], pr[1], [15, 30, 60, 120]) } : null,
+      pace: pace.length > 1 ? { extent: [pr[0] - 6, pr[1] + 6] as [number, number], guides: everyIn(paceInUnit(1), pr[0], pr[1], [15, 30, 60, 120]) } : null,
       hr: hr.length > 1 ? { extent: [hrr[0] - 4, hrr[1] + 4] as [number, number], guides: [...ZONE_LIMITS] } : null,
       // At least 40 m of height, or a flat run would look like the Alps.
-      alt: alt.length > 1 ? { extent: [ar[0] - 4, Math.max(ar[1] + 4, ar[0] + 40)] as [number, number], guides: every(ar[0], Math.max(ar[1], ar[0] + 40), [20, 50, 100, 200, 500]) } : null,
+      alt: alt.length > 1 ? { extent: [ar[0] - 4, Math.max(ar[1] + 4, ar[0] + 40)] as [number, number], guides: everyIn(toHeight(1), ar[0], Math.max(ar[1], ar[0] + 40), [20, 50, 100, 200, 500]) } : null,
     };
   }, [samples, showPace]);
 
   const cursor = PAD + ((samples[index]?.d ?? 0) / total) * (width - PAD);
-  const kmStep = [1, 2, 5, 10, 20].find((s) => total / 1000 / s <= (width < 500 ? 6 : 13)) ?? 50;
+  const kmStep = [1, 2, 5, 10, 20].find((s) => toUnit(total) / s <= (width < 500 ? 6 : 13)) ?? 50;
   const kms: number[] = [];
-  for (let k = kmStep; k * 1000 < total; k += kmStep) kms.push(k);
+  for (let k = kmStep; k * unitMetres() < total; k += kmStep) kms.push(k);
 
   function pick(clientX: number, el: HTMLElement) {
     const box = el.getBoundingClientRect();
@@ -148,6 +157,7 @@ export function RunStrips({ samples, index, avgPace, showPace, onIndex }: RunStr
         if (e.pointerType === "mouse" || e.buttons) pick(e.clientX, e.currentTarget);
       }}
     >
+      {lead?.({ width, pad: PAD })}
       {strips.pace ? (
         <Strip title="Pace" note={avgPace ? `average ${formatPace(avgPace)}` : undefined} height={150} width={width} samples={samples} read={readPace} color="var(--mark-run)" invert format={paceLabel} {...strips.pace} />
       ) : null}
@@ -155,16 +165,16 @@ export function RunStrips({ samples, index, avgPace, showPace, onIndex }: RunStr
         <Strip title="Heart rate" note="lines mark the zone limits" height={150} width={width} samples={samples} read={readHr} color="var(--mark-ride)" format={plain} {...strips.hr} />
       ) : null}
       {strips.alt ? (
-        <Strip title="Elevation" note="metres" height={90} width={width} samples={samples} read={readAlt} color="var(--done)" fill format={plain} {...strips.alt} />
+        <Strip title="Elevation" note={heightUnit() === "m" ? "metres" : "feet"} height={90} width={width} samples={samples} read={readAlt} color="var(--done)" fill format={heightLabel} {...strips.alt} />
       ) : null}
       <svg height={24} viewBox={`0 0 ${width} 24`} aria-hidden="true">
         {kms.map((k) => (
-          <text key={k} className="axis" x={PAD + ((k * 1000) / total) * (width - PAD)} y={18} textAnchor="middle">
+          <text key={k} className="axis" x={PAD + ((k * unitMetres()) / total) * (width - PAD)} y={18} textAnchor="middle">
             {k}
           </text>
         ))}
         <text className="axis" x={0} y={18}>
-          km
+          {currentUnit()}
         </text>
       </svg>
       <span

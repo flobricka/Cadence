@@ -5,7 +5,7 @@ import { api } from "../api/client";
 import type { ActivitySummary } from "../api/types";
 import { Empty, Problem } from "../components/Feedback";
 import { RunRow } from "../components/RunRow";
-import { formatKmShort } from "../lib/format";
+import { formatDistance } from "../lib/format";
 
 const PAGE_SIZE = 50;
 const SPORTS = [
@@ -109,7 +109,7 @@ export function ActivityListPage() {
                 <h2>{group.label}</h2>
                 {complete ? (
                   <p className="num">
-                    {km > 0 ? `${formatKmShort(km)} in ` : ""}
+                    {km > 0 ? `${formatDistance(km)} in ` : ""}
                     {group.items.length} {group.items.length === 1 ? "activity" : "activities"}
                   </p>
                 ) : null}

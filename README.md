@@ -38,9 +38,12 @@ Internet → Caddy (TLS :443)
 | POST | `/imports/csv`, `/imports/fit` | session |
 | GET | `/activities`, `/activities/{id}` | session |
 | GET | `/prs` | session |
-| GET | `/analytics/heatmap?year=YYYY` | session |
+| GET | `/analytics/heatmap?year=YYYY&sport=running\|cycling` (sport optional) | session |
+| GET | `/activities/{id}/rivals` (latest and fastest earlier run of about the same length) | session |
+| GET / PATCH | `/settings` (race goals, colours, motion, units, overview layout) | session |
 | GET | `/dashboard/archive` | session |
 | GET | `/training-plans`, `/training-plans/{id}` | session |
+| PATCH | `/training-plans/{id}/sessions` (move unfinished sessions, all or none) | session |
 | GET | `/coaching/proposals` | session |
 | POST | `/coaching/proposals` | session |
 | POST | `/coaching/proposals/generate` | session |
@@ -100,11 +103,11 @@ the raw tokens. Session passwords are never stored.
 
 ### SPA views
 
-1. **Overview** (`/`): the year track, this week against the plan, race goals, latest activities, aerobic efficiency, archive by month and sport
-2. **Races** (`/kpis`): 5K / 10K / half against the 2027 goals as lanes, pace band, longest activity and biggest climb
-3. **Activities** (`/activities`): by month, filtered by sport; each one replays on its route with linked pace, heart-rate and elevation charts, zones and splits
-4. **Plan** (`/plan`): current week, coaching suggestions (review before apply), session calendar, road to the 2027 half
-5. **Settings** (`/sync`): Garmin Personal API, **Garmin Workout Push**, sync, CSV/FIT import, JSON export, passkeys, MCP tokens, appearance
+1. **Overview** (`/`): the year track by distance, time or climb, with a runner you can take back to any day; below it, blocks you arrange yourself (this week, twelve weeks, race goals, latest, aerobic efficiency, archive)
+2. **Races** (`/kpis`): 5K / 10K / half against your goals as lanes, goal times and race days you set there, pace band, longest activity and biggest climb
+3. **Activities** (`/activities`): by month, filtered by sport; each one replays on its route, alone or against last time, your old best or goal pace, with linked pace, heart-rate and elevation charts, zones and splits
+4. **Plan** (`/plan`): current week, coaching suggestions (review before apply), session calendar where sessions move by drag, arrows or keyboard, road to the half
+5. **Settings** (`/sync`): Garmin Personal API, **Garmin Workout Push**, sync, CSV/FIT import, JSON export, passkeys, MCP tokens, colours, motion and units
 
 ## Local development
 

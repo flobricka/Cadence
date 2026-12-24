@@ -1,8 +1,11 @@
+import { currentUnit, heightUnit, paceInUnit, toHeight, toUnit } from "./units";
+
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
-export function formatKm(meters: number | null | undefined, digits = 2): string {
+/** Distance to two decimals: 5.02 km. */
+export function formatDistanceExact(meters: number | null | undefined, digits = 2): string {
   if (meters == null || Number.isNaN(meters)) return "—";
-  return `${(meters / 1000).toFixed(digits)} km`;
+  return `${toUnit(meters).toFixed(digits)} ${currentUnit()}`;
 }
 
 export function formatDuration(seconds: number | null | undefined): string {
@@ -19,10 +22,13 @@ export function formatDuration(seconds: number | null | undefined): string {
 
 export function formatPace(secondsPerKm: number | null | undefined): string {
   if (secondsPerKm == null || Number.isNaN(secondsPerKm) || secondsPerKm <= 0) return "—";
-  const total = Math.round(secondsPerKm);
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, "0")}/km`;
+  return `${formatPaceClock(secondsPerKm)}/${currentUnit()}`;
+}
+
+/** Pace without its unit, for axes and columns that name it once. */
+export function formatPaceClock(secondsPerKm: number): string {
+  const total = Math.round(paceInUnit(secondsPerKm));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
 export function formatGapSeconds(seconds: number | null | undefined): string {
@@ -34,7 +40,7 @@ export function formatGapSeconds(seconds: number | null | undefined): string {
 export function formatPaceGap(secondsPerKm: number | null | undefined): string {
   if (secondsPerKm == null || Number.isNaN(secondsPerKm)) return "—";
   const sign = secondsPerKm > 0 ? "+" : secondsPerKm < 0 ? "−" : "";
-  return `${sign}${Math.abs(secondsPerKm).toFixed(1)} s/km`;
+  return `${sign}${paceInUnit(Math.abs(secondsPerKm)).toFixed(1)} s/${currentUnit()}`;
 }
 
 export function formatDateTime(value: string | null | undefined): string {
@@ -61,6 +67,11 @@ export function formatDate(value: string | null | undefined): string {
   }).format(date);
 }
 
+/** A calendar day ("2027-10-17"), read in local time so it never slips to the day before. */
+export function formatDay(day: string | null | undefined): string {
+  return day && /^\d{4}-\d{2}-\d{2}/.test(day) ? formatDate(`${day.slice(0, 10)}T12:00:00`) : "—";
+}
+
 export function dayName(dayOfWeek: number | null | undefined): string {
   // Stored as 1=Mon … 7=Sun (ISO). Ascending sort still reads Mon→Sun.
   if (dayOfWeek == null || dayOfWeek < 1 || dayOfWeek > 7) return "—";
@@ -79,10 +90,25 @@ export function markForSport(sport: string): string {
   return isRun(s) ? "var(--mark-run)" : "var(--mark-other)";
 }
 
-/** Distance without trailing zeros: 8 km, 6.8 km, 21.1 km. */
-export function formatKmShort(meters: number | null | undefined): string {
+/** The number of formatDistance, for places that set the unit apart. */
+export function distanceNumber(meters: number, digits = 1): string {
+  return toUnit(meters).toLocaleString(undefined, { maximumFractionDigits: digits });
+}
+
+export function formatClimb(meters: number | null | undefined): string {
   if (meters == null || Number.isNaN(meters)) return "—";
-  return `${(meters / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} km`;
+  return `${Math.round(toHeight(meters)).toLocaleString()} ${heightUnit()}`;
+}
+
+/** Distance without trailing zeros: 8 km, 6.8 km, 21.1 km. */
+export function formatDistance(meters: number | null | undefined): string {
+  if (meters == null || Number.isNaN(meters)) return "—";
+  return `${distanceNumber(meters)} ${currentUnit()}`;
+}
+
+/** For totals, where a decimal says nothing: 6,799 km. */
+export function formatDistanceWhole(meters: number): string {
+  return `${distanceNumber(meters, 0)} ${currentUnit()}`;
 }
 
 /** Whole hours and minutes: 1 h 12, 48 min. */

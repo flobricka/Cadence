@@ -11,3 +11,4 @@ class ExportOut(BaseModel):
     personal_records: list[dict[str, Any]]
     training_plans: list[dict[str, Any]]
     daily_health: list[dict[str, Any]]
+    settings: dict[str, Any]

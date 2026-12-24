@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.services.training_plan_order import sort_sessions
 
@@ -51,3 +51,24 @@ class TrainingPlanOut(BaseModel):
 class TrainingPlanListOut(BaseModel):
     items: list[TrainingPlanOut]
     total: int
+
+
+class SessionMoveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: int
+    week_number: int = Field(ge=1)
+    day_of_week: int = Field(ge=1, le=7, description="1 = Monday, 7 = Sunday")
+
+
+class SessionMovesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    moves: list[SessionMoveIn] = Field(min_length=1, max_length=200)
+
+    @field_validator("moves")
+    @classmethod
+    def each_session_once(cls, value: list[SessionMoveIn]) -> list[SessionMoveIn]:
+        if len({move.session_id for move in value}) != len(value):
+            raise ValueError("Each session can be moved only once per save")
+        return value

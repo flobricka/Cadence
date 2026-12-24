@@ -1,6 +1,6 @@
 """PR / best-effort schemas."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
@@ -15,6 +15,7 @@ class EffortOut(BaseModel):
     target_time_s: float | None = None
     time_gap_s: float | None = None
     pace_gap_s_per_km: float | None = None
+    race_date: date | None = None
 
 
 class PRReportOut(BaseModel):

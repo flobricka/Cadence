@@ -1,8 +1,10 @@
 /** Answers the app's `/api/v1` calls in the browser from the sample data. */
+import type { SessionMove, TrainingPlanSession, UserSettingsPatch } from "../src/api/types";
 import * as db from "./data";
 
 let signedIn = true;
 let connected = true;
+let synced = false;
 let lastSync = new Date(Date.now() - 47 * 60_000).toISOString();
 const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 120));
 const user = { id: 1, username: "runner", display_name: "Sample runner", created_at: "2020-01-01T00:00:00Z" };
@@ -39,11 +41,36 @@ function route(method: string, path: string, q: URLSearchParams, body: unknown):
     );
     return { items: rows.slice((page - 1) * size, page * size), total: rows.length, page, page_size: size };
   }
+  if (path.endsWith("/rivals")) return db.rivals(Number(parts.at(-2)));
+  if (path === "/settings") {
+    const patch = body as UserSettingsPatch | null;
+    Object.assign(db.settings.goals, patch?.goals);
+    Object.assign(db.settings.interface, patch?.interface);
+    return structuredClone(db.settings);
+  }
   if (path.startsWith("/activities/")) return db.detail(id) ?? undefined;
   if (path === "/prs") return db.prs();
-  if (path === "/analytics/heatmap") return db.heatmap(Number(q.get("year")));
+  if (path === "/analytics/heatmap") return db.heatmap(Number(q.get("year")), q.get("sport") ?? undefined);
   if (path === "/dashboard/archive") return db.archive(Number(q.get("year_from")), Number(q.get("year_to")), q.get("sport") ?? undefined);
   if (path === "/training-plans") return { items: [structuredClone(db.plan)], total: 1 };
+  if (/^\/training-plans\/\d+\/sessions$/.test(path)) {
+    for (const m of (body as { moves: SessionMove[] }).moves) {
+      const s = db.plan.sessions.find((x) => x.id === m.session_id);
+      if (s) Object.assign(s, { week_number: m.week_number, day_of_week: m.day_of_week });
+    }
+    return structuredClone(db.plan);
+  }
+  if (path === "/garmin-push/status") return { status: "connected", source: "password", expires_at: null, updated_at: now };
+  if (path.endsWith("/push-garmin")) {
+    const send = (s: TrainingPlanSession) => {
+      Object.assign(s, { garmin_workout_id: String(9000 + s.id), garmin_pushed_at: now, garmin_scheduled_date: db.scheduledDate(s) });
+      return { session_id: s.id, ok: true, garmin_workout_id: String(9000 + s.id), garmin_scheduled_date: s.garmin_scheduled_date, garmin_pushed_at: now, error: null };
+    };
+    if (path.startsWith("/plans/sessions/")) return send(db.plan.sessions.find((s) => s.id === Number(parts.at(-2)))!);
+    const week = Number(parts.at(-2));
+    const results = db.plan.sessions.filter((s) => s.week_number === week && s.completed_activity_id == null).map(send);
+    return { plan_id: 1, week_number: week, pushed: results.length, failed: 0, results };
+  }
   if (path === "/coaching/proposals") return { items: structuredClone(db.proposals), total: db.proposals.length };
   if (path.endsWith("/generate")) return { items: [], created: 0, detail: "No new suggestions." };
   if (path.startsWith("/coaching/proposals/")) {
@@ -61,7 +88,9 @@ function route(method: string, path: string, q: URLSearchParams, body: unknown):
   }
   if (path === "/integrations/garmin/sync") {
     lastSync = now;
-    return { detail: "Synced. Nothing new since the last pull.", run: db.garmin(true, now).last_sync };
+    if (!synced) db.runFaster5k();
+    synced = true;
+    return { detail: "Synced. 1 new activity.", run: db.garmin(true, now).last_sync };
   }
   if (path === "/auth/passkeys") return { items: [...db.passkeys] };
   if (path.startsWith("/auth/passkeys/") && method === "DELETE") return db.passkeys.splice(0), null;
@@ -86,6 +115,8 @@ export function installDemoApi() {
     if (!url.pathname.startsWith("/api/v1")) return real(input, init);
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
     const result = route(init?.method ?? "GET", url.pathname.slice(7), url.searchParams, body);
+    // Garmin takes a moment in real life too.
+    if (/sync$|push-garmin$/.test(url.pathname)) await new Promise((r) => setTimeout(r, 2400));
     await later(null);
     if (result === undefined) return new Response(JSON.stringify({ detail: "Switched off here: this is sample data." }), { status: url.pathname.endsWith("/me") ? 401 : 404 });
     return new Response(JSON.stringify(result), { status: 200 });

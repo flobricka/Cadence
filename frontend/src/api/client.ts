@@ -29,9 +29,13 @@ import type {
   Passkey,
   PasskeyList,
   PRReport,
+  Rivals,
+  SessionMove,
   TrainingPlan,
   TrainingPlanList,
   User,
+  UserSettings,
+  UserSettingsPatch,
 } from "./types";
 
 export class ApiError extends Error {
@@ -125,12 +129,28 @@ export const api = {
     return request<ActivityDetail>(`/api/v1/activities/${id}`);
   },
 
+  getRivals(id: number): Promise<Rivals> {
+    return request<Rivals>(`/api/v1/activities/${id}/rivals`);
+  },
+
+  getSettings(): Promise<UserSettings> {
+    return request<UserSettings>("/api/v1/settings");
+  },
+
+  saveSettings(patch: UserSettingsPatch): Promise<UserSettings> {
+    return request<UserSettings>("/api/v1/settings", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  },
+
   getPRs(): Promise<PRReport> {
     return request<PRReport>("/api/v1/prs");
   },
 
-  getHeatmap(year: number): Promise<Heatmap> {
-    return request<Heatmap>(`/api/v1/analytics/heatmap?year=${year}`);
+  getHeatmap(year: number, sport?: string): Promise<Heatmap> {
+    const suffix = sport ? `&sport=${encodeURIComponent(sport)}` : "";
+    return request<Heatmap>(`/api/v1/analytics/heatmap?year=${year}${suffix}`);
   },
 
   getDashboardArchive(params: {
@@ -153,6 +173,13 @@ export const api = {
 
   getTrainingPlan(id: number): Promise<TrainingPlan> {
     return request<TrainingPlan>(`/api/v1/training-plans/${id}`);
+  },
+
+  moveSessions(planId: number, moves: SessionMove[]): Promise<TrainingPlan> {
+    return request<TrainingPlan>(`/api/v1/training-plans/${planId}/sessions`, {
+      method: "PATCH",
+      body: JSON.stringify({ moves }),
+    });
   },
 
   listProposals(status?: string): Promise<AiProposalList> {

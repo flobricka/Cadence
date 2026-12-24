@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any
 
 
@@ -29,3 +30,13 @@ def session_sort_key(session: Any) -> tuple[int, int, int]:
 
 def sort_sessions(sessions: list[Any]) -> list[Any]:
     return sorted(sessions, key=session_sort_key)
+
+
+def planned_date(start: date, week_number: int, day_of_week: int) -> date:
+    """Calendar date of a session: week 1 is the Monday-to-Sunday week holding `start`.
+
+    `day_of_week` is 1 = Monday to 7 = Sunday, so the weekday is right even for a
+    plan that does not start on a Monday.
+    """
+    monday = start - timedelta(days=start.weekday())
+    return monday + timedelta(days=(week_number - 1) * 7 + day_of_week - 1)

@@ -24,6 +24,7 @@ from app.schemas.coaching import (
     ProposedSessionChange,
 )
 from app.services.parsing import is_running_sport
+from app.services.training_plan_order import planned_date
 
 VOLUME_JUMP_THRESHOLD = 0.20
 FATIGUE_HRV_DROP = 0.15
@@ -392,11 +393,7 @@ def _detect_missed_sessions(
             continue
         if session.day_of_week is None:
             continue
-        # Approximate scheduled date from plan start + week/day offsets.
-        # day_of_week: 0=Mon … 6=Sun (matches frontend dayName).
-        scheduled = plan.start_date + timedelta(
-            days=(session.week_number - 1) * 7 + int(session.day_of_week)
-        )
+        scheduled = planned_date(plan.start_date, session.week_number, session.day_of_week)
         if scheduled < now.date() - timedelta(days=1):
             missed.append(session)
 

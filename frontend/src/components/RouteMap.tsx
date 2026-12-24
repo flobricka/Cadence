@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import type { RunSample } from "../lib/runStream";
+import { toUnit, unitMetres } from "../lib/units";
 import { useWidth } from "../lib/useSize";
 
 interface RouteMapProps {
@@ -10,6 +11,8 @@ interface RouteMapProps {
   playing: boolean;
   /** Steps a minute at the cursor; the dot beats once for each two steps. */
   cadence: number | null;
+  /** Metres the ghost has covered, when racing one. */
+  ghostAt?: number | null;
 }
 
 interface Dot {
@@ -17,7 +20,7 @@ interface Dot {
   y: number;
 }
 
-export function RouteMap({ samples, index, playing, cadence }: RouteMapProps) {
+export function RouteMap({ samples, index, playing, cadence, ghostAt = null }: RouteMapProps) {
   const { ref, width } = useWidth<HTMLDivElement>(620);
   const height = Math.round(Math.min(460, Math.max(240, width * 0.72)));
 
@@ -46,12 +49,12 @@ export function RouteMap({ samples, index, playing, cadence }: RouteMapProps) {
       return last;
     });
     const total = samples.at(-1)?.d ?? 0;
-    const step = total > 25_000 ? 5000 : total > 12_000 ? 2000 : 1000;
-    const marks: Array<{ km: number; dot: Dot }> = [];
+    const step = (toUnit(total) > 25 ? 5 : toUnit(total) > 12 ? 2 : 1) * unitMetres();
+    const marks: Array<{ n: number; dot: Dot }> = [];
     let next = step;
     samples.forEach((s, i) => {
       if (s.d >= next && next < total - step * 0.4) {
-        marks.push({ km: next / 1000, dot: dots[i]! });
+        marks.push({ n: Math.round(toUnit(next)), dot: dots[i]! });
         next += step;
       }
     });
@@ -65,6 +68,17 @@ export function RouteMap({ samples, index, playing, cadence }: RouteMapProps) {
   if (!route) return null;
   const here = route.dots[Math.min(index, route.dots.length - 1)]!;
   const start = route.dots[0]!;
+  let ghost: Dot | null = null;
+  if (ghostAt != null) {
+    // The ghost runs my route, a step to the side so neither hides the other.
+    let i = samples.findIndex((s) => s.d >= ghostAt);
+    if (i < 0) i = samples.length - 1;
+    const p = route.dots[i]!;
+    const a = route.dots[Math.max(0, i - 6)]!;
+    const b = route.dots[Math.min(route.dots.length - 1, i + 6)]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    ghost = { x: p.x - ((b.y - a.y) / len) * 13, y: p.y + ((b.x - a.x) / len) * 13 };
+  }
 
   return (
     <div className="route" ref={ref}>
@@ -82,7 +96,7 @@ export function RouteMap({ samples, index, playing, cadence }: RouteMapProps) {
           ) : null}
         </g>
         {route.marks.map((m) => (
-          <g key={m.km}>
+          <g key={m.n}>
             <circle cx={m.dot.x} cy={m.dot.y} r={11} fill="var(--track-line)" />
             <text
               x={m.dot.x}
@@ -93,11 +107,22 @@ export function RouteMap({ samples, index, playing, cadence }: RouteMapProps) {
               textAnchor="middle"
               dominantBaseline="central"
             >
-              {m.km}
+              {m.n}
             </text>
           </g>
         ))}
         <circle cx={start.x} cy={start.y} r={7} fill="var(--target)" stroke="#12263a" strokeWidth={3} />
+        {ghost ? (
+          <circle
+            cx={ghost.x}
+            cy={ghost.y}
+            r={9}
+            fill="var(--track-line)"
+            stroke="#12263a"
+            strokeWidth={2.5}
+            strokeDasharray="4 3"
+          />
+        ) : null}
         {playing ? (
           <circle
             className="route-dot"

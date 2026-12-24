@@ -2,28 +2,72 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { ApiError, api } from "../api/client";
-import type {
-  AiProposal,
-  GarminPushConnectionStatus,
-  TrainingPlan,
-  TrainingPlanSession,
-} from "../api/types";
+import type { AiProposal, GarminPushConnectionStatus, RaceLabel, TrainingPlan, TrainingPlanSession } from "../api/types";
 import { Problem, Toast, type ToastMessage } from "../components/Feedback";
-import { GarminPushButton } from "../components/GarminPushButton";
+import { PlanCalendar } from "../components/PlanCalendar";
+import { WatchSend } from "../components/WatchSend";
 import { CheckIcon } from "../layout/icons";
-import { addDays, dayKey, parseDay, startOfWeek } from "../lib/dates";
-import { dayName, formatDate, formatDuration, formatKmShort, formatPace } from "../lib/format";
-import { pushStateForSession } from "../lib/garminPush";
+import { parseDay } from "../lib/dates";
+import { dayName, formatDate, formatDay, formatDistance, formatDuration, formatPace } from "../lib/format";
+import { movesOnRequest } from "../lib/motion";
 import { planPosition, sessionDate, type PlanPosition } from "../lib/planCalendar";
-import { sortPlanSessions } from "../lib/planSessions";
+import { moveSession, newHardPairs, pendingMoves, whyNot, type HardPair, type Spot } from "../lib/planMoves";
+import { groupWeeks, type Week } from "../lib/planWeeks";
+import { raceFor } from "../lib/races";
+import { useSettings } from "../lib/settings";
 import { useLoad } from "../lib/useLoad";
 
-const ROAD = [
-  { name: "Base", goal: "Aerobic volume and easy consistency.", week: "Four or five easy runs and one long run, in Z2.", race: null },
-  { name: "5K block", goal: "Speed endurance for a sub-19.", week: "Intervals and tempo in Z3–Z5, long run held.", race: "5K tune-up, if one fits" },
-  { name: "10K block", goal: "Threshold work for a sub-40.", week: "Cruise intervals in Z3–Z4, steady long run.", race: "10K tune-up, if one fits" },
-  { name: "Half marathon block", goal: "Holding pace for a sub-1:30.", week: "Progressions in Z2–Z3, long runs with a pace finish.", race: "Goal half marathon" },
-] as const;
+interface Leg {
+  name: string;
+  goal: string;
+  week: string;
+  race: RaceLabel;
+  test: string;
+}
+
+const LEGS: Leg[] = [
+  { name: "5K block", goal: "Speed endurance", week: "Intervals and tempo in Z3–Z5, long run held.", race: "5K", test: "5K tune-up, if one fits" },
+  { name: "10K block", goal: "Threshold work", week: "Cruise intervals in Z3–Z4, steady long run.", race: "10K", test: "10K tune-up, if one fits" },
+  { name: "Half marathon block", goal: "Holding pace", week: "Progressions in Z2–Z3, long runs with a pace finish.", race: "Half Marathon", test: "Goal half marathon" },
+];
+
+/** The blocks between now and the half, with the goals and dates set on Races. */
+function Road() {
+  const { settings, ready } = useSettings();
+  const half = settings.goals["Half Marathon"].race_date;
+  return (
+    <section className="band">
+      <div className="band-head">
+        <h2>{ready && half ? `The road to the ${half.slice(0, 4)} half` : "The road to the half"}</h2>
+        <Link to="/kpis">Change goals</Link>
+      </div>
+      <ol className="road" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        <li>
+          <h3>Base</h3>
+          <p>Aerobic volume and easy consistency.</p>
+          <p className="soft">Four or five easy runs and one long run, in Z2.</p>
+        </li>
+        {LEGS.map((leg) => {
+          const goal = settings.goals[leg.race];
+          return (
+            <li key={leg.name} data-kind="race">
+              <h3>{leg.name}</h3>
+              <p className="num">{ready ? `${leg.goal} for ${formatDuration(goal.target_time_s)}.` : `${leg.goal}.`}</p>
+              <p className="soft">{leg.week}</p>
+              <p className="num">
+                <strong>
+                  {ready && goal.race_date
+                    ? `${raceFor(leg.race)?.short} race, ${formatDay(goal.race_date)}`
+                    : leg.test}
+                </strong>
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
 
 const DIFF_FIELDS: Array<{ key: string; label: string }> = [
   { key: "focus", label: "Session" },
@@ -41,7 +85,7 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "num
 function formatDiffValue(key: string, value: unknown): string {
   if (value == null || value === "") return "none";
   if (typeof value === "number") {
-    if (key === "planned_distance_m") return formatKmShort(value);
+    if (key === "planned_distance_m") return formatDistance(value);
     if (key === "planned_duration_s") return formatDuration(value);
     if (key === "day_of_week") return dayName(value);
     if (key === "target_pace_s_per_km") return formatPace(value);
@@ -49,34 +93,10 @@ function formatDiffValue(key: string, value: unknown): string {
   return String(value);
 }
 
-interface Week {
-  number: number;
-  planned: number;
-  completed: number;
-  sessions: TrainingPlanSession[];
-}
-
-function groupWeeks(plan: TrainingPlan): Week[] {
-  const weeks = new Map<number, Week>();
-  for (const s of sortPlanSessions(plan.sessions)) {
-    const week = weeks.get(s.week_number) ?? {
-      number: s.week_number,
-      planned: 0,
-      completed: 0,
-      sessions: [],
-    };
-    week.sessions.push(s);
-    week.planned += s.planned_distance_m ?? 0;
-    if (s.completed_activity_id != null) week.completed += s.planned_distance_m ?? 0;
-    weeks.set(s.week_number, week);
-  }
-  return [...weeks.values()];
-}
-
 function Ramp({ weeks, position }: { weeks: Week[]; position: PlanPosition }) {
   const max = Math.max(1, ...weeks.map((w) => w.planned));
   return (
-    <div className="ramp" role="img" aria-label={`Planned distance by week: ${weeks.map((w) => `week ${w.number}, ${formatKmShort(w.planned)}`).join("; ")}`}>
+    <div className="ramp" role="img" aria-label={`Planned distance by week: ${weeks.map((w) => `week ${w.number}, ${formatDistance(w.planned)}`).join("; ")}`}>
       {weeks.map((w) => {
         const height = Math.max(4, (w.planned / max) * 82);
         const now = position.phase === "active" && w.number === position.week;
@@ -84,7 +104,7 @@ function Ramp({ weeks, position }: { weeks: Week[]; position: PlanPosition }) {
           <div className="ramp-week" key={w.number} data-now={now}>
             <div className="ramp-slot">
               <b className="num" style={{ bottom: `calc(${height}% + 4px)` }}>
-                {formatKmShort(w.planned)}
+                {formatDistance(w.planned)}
               </b>
               <div style={{ height: `${height}%` }}>
                 <i style={{ height: `${w.planned ? (w.completed / w.planned) * 100 : 0}%` }} />
@@ -101,195 +121,6 @@ function Ramp({ weeks, position }: { weeks: Week[]; position: PlanPosition }) {
   );
 }
 
-function Calendar({
-  plan,
-  weeks,
-  position,
-  pushConnected,
-  busySessionId,
-  busyWeek,
-  sessionErrors,
-  onPushSession,
-  onPushWeek,
-}: {
-  plan: TrainingPlan;
-  weeks: Week[];
-  position: PlanPosition;
-  pushConnected: boolean;
-  busySessionId: number | null;
-  busyWeek: number | null;
-  sessionErrors: Record<number, string>;
-  onPushSession: (sessionId: number) => void;
-  onPushWeek: (weekNumber: number) => void;
-}) {
-  const start = parseDay(plan.start_date);
-  const today = dayKey(new Date());
-  const loose = weeks.some((w) => w.sessions.some((s) => s.day_of_week == null));
-  const columns = [1, 2, 3, 4, 5, 6, 7, ...(loose ? [null] : [])];
-
-  return (
-    <>
-      {!pushConnected ? (
-        <p className="garmin-push-banner soft">
-          <Link to="/sync">Connect Garmin Workout Push in Sync &amp; settings</Link>
-          {" to send workouts."}
-        </p>
-      ) : null}
-      <table className="calendar">
-        <caption className="sr-only">{plan.name}, sessions by week and day</caption>
-        <colgroup>
-          <col className="week-col" />
-          {columns.map((d) => (
-            <col key={d ?? "any"} />
-          ))}
-        </colgroup>
-        <thead>
-          <tr>
-            <th scope="col">
-              <span className="sr-only">Week</span>
-            </th>
-            {columns.map((d) => (
-              <th scope="col" key={d ?? "any"}>
-                {d ? dayName(d) : "Any day"}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {weeks.map((week) => {
-            const monday = start ? addDays(startOfWeek(start), (week.number - 1) * 7) : null;
-            const weekBusy = busyWeek === week.number;
-            const weekState = !pushConnected
-              ? "disabled"
-              : weekBusy
-                ? "sending"
-                : "ready";
-            return (
-              <tr key={week.number}>
-                <th scope="row">
-                  <div className="week-head">
-                    <div>
-                      Week {week.number}
-                      <small className="num">{formatKmShort(week.planned)}</small>
-                      {position.phase === "active" && week.number === position.week ? (
-                        <small>
-                          <strong>This week</strong>
-                        </small>
-                      ) : null}
-                    </div>
-                    <GarminPushButton
-                      state={weekState}
-                      labelReady="Send week"
-                      onClick={() => onPushWeek(week.number)}
-                      className="week-push"
-                    />
-                  </div>
-                </th>
-                {columns.map((d) => {
-                  const sessions = week.sessions.filter((s) => s.day_of_week === d);
-                  const date = monday && d ? addDays(monday, d - 1) : null;
-                  const isToday = date != null && dayKey(date) === today;
-                  const stamp = date ? `${isToday ? "Today, " : ""}${shortDate.format(date)}` : null;
-                  if (!sessions.length) {
-                    return (
-                      <td key={d ?? "any"} data-state="rest" data-today={isToday}>
-                        {isToday ? <small>Today, rest</small> : null}
-                      </td>
-                    );
-                  }
-                  const done = sessions.every((s) => s.completed_activity_id != null);
-                  const past = date != null && dayKey(date) < today;
-                  return (
-                    <td
-                      key={d ?? "any"}
-                      data-state={done ? "done" : past ? "missed" : "planned"}
-                      data-today={isToday}
-                    >
-                      {stamp ? <small className="num">{stamp}</small> : null}
-                      {sessions.map((s) => (
-                        <Session
-                          key={s.id}
-                          session={s}
-                          past={past}
-                          pushConnected={pushConnected}
-                          busy={busySessionId === s.id || weekBusy}
-                          localError={sessionErrors[s.id]}
-                          onPush={() => onPushSession(s.id)}
-                        />
-                      ))}
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <div className="sr-only" aria-live="polite" id="garmin-push-live" />
-    </>
-  );
-}
-
-function Session({
-  session: s,
-  past,
-  pushConnected,
-  busy,
-  localError,
-  onPush,
-}: {
-  session: TrainingPlanSession;
-  past: boolean;
-  pushConnected: boolean;
-  busy: boolean;
-  localError?: string;
-  onPush: () => void;
-}) {
-  const pushState = pushStateForSession(s, {
-    connected: pushConnected,
-    busy,
-    localError,
-  });
-  const errorText = localError || s.garmin_push_error || null;
-
-  return (
-    <>
-      <span className="session-km num">
-        {s.planned_distance_m != null
-          ? formatKmShort(s.planned_distance_m)
-          : formatDuration(s.planned_duration_s)}
-      </span>
-      <span className="session-focus" title={s.notes ?? undefined}>
-        {s.focus ?? "Session"}
-      </span>
-      <span className="session-foot">
-        {s.completed_activity_id != null ? (
-          <Link className="state" data-tone="good" to={`/activities/${s.completed_activity_id}`}>
-            <CheckIcon />
-            Done
-          </Link>
-        ) : past ? (
-          <span className="soft">Not run</span>
-        ) : (
-          <span className="soft">{s.zones}</span>
-        )}
-        <GarminPushButton
-          state={pushState}
-          labelReady="Send to Garmin"
-          pushedAt={s.garmin_pushed_at}
-          errorReason={errorText}
-          onClick={onPush}
-        />
-      </span>
-      {pushState === "error" && errorText ? (
-        <p className="garmin-push-error soft" role="status">
-          {errorText}
-        </p>
-      ) : null}
-    </>
-  );
-}
-
 function sessionName(plan: TrainingPlan | null, id: number): string {
   const s = plan?.sessions.find((x) => x.id === id);
   if (!plan || !s) return "Session";
@@ -302,6 +133,7 @@ function Suggestion({
   plan,
   busy,
   working,
+  flipped,
   onAccept,
   onReject,
 }: {
@@ -309,6 +141,8 @@ function Suggestion({
   plan: TrainingPlan | null;
   busy: boolean;
   working: boolean;
+  /** Accepted a moment ago: its changes turn over before the list refreshes. */
+  flipped: boolean;
   onAccept: () => void;
   onReject: () => void;
 }) {
@@ -337,17 +171,34 @@ function Suggestion({
               change.before[key] !== change.after[key],
           );
           return (
-            <div key={change.session_id}>
-              <strong>{sessionName(plan, change.session_id)}</strong>
-              <ul className="change-list num">
-                {rows.map(({ key, label }) => (
-                  <li key={key}>
-                    <span className="soft">{label}</span>
-                    <del>{formatDiffValue(key, change.before[key])}</del>
-                    <ins>{formatDiffValue(key, change.after[key])}</ins>
-                  </li>
-                ))}
-              </ul>
+            <div key={change.session_id} className="flip" data-flipped={flipped}>
+              <div className="flip-front">
+                <strong>{sessionName(plan, change.session_id)}</strong>
+                <ul className="change-list num">
+                  {rows.map(({ key, label }) => (
+                    <li key={key}>
+                      <span className="soft">{label}</span>
+                      <del>{formatDiffValue(key, change.before[key])}</del>
+                      <ins>{formatDiffValue(key, change.after[key])}</ins>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              {flipped ? (
+                <div className="flip-back num" aria-hidden="true">
+                  <span className="state" data-tone="good">
+                    <CheckIcon />
+                    {sessionName(plan, change.session_id)}
+                  </span>
+                  {rows.map(({ key }, i) =>
+                    i === 0 ? (
+                      <b className="big" key={key}>{formatDiffValue(key, change.after[key])}</b>
+                    ) : (
+                      <span key={key}>{formatDiffValue(key, change.after[key])}</span>
+                    ),
+                  )}
+                </div>
+              ) : null}
             </div>
           );
         })}
@@ -364,6 +215,14 @@ function Suggestion({
   );
 }
 
+function clashText([a, b]: HardPair): string {
+  const day = (s: TrainingPlanSession) => dayName(s.day_of_week);
+  const same = a.week_number === b.week_number && a.day_of_week === b.day_of_week;
+  return same
+    ? `Two hard sessions on ${day(a)}: ${a.focus} and ${b.focus}.`
+    : `Hard days back to back: ${a.focus} on ${day(a)}, then ${b.focus} on ${day(b)}.`;
+}
+
 export function TrainingPlanPage() {
   const loadPlans = useCallback(() => api.listTrainingPlans(), []);
   const loadProposals = useCallback(() => api.listProposals(), []);
@@ -371,6 +230,7 @@ export function TrainingPlanPage() {
   const proposals = useLoad(loadProposals, "Could not load coaching suggestions.");
   const [actingId, setActingId] = useState<number | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [flippedId, setFlippedId] = useState<number | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [pushStatus, setPushStatus] = useState<GarminPushConnectionStatus | null>(null);
   const [busySessionId, setBusySessionId] = useState<number | null>(null);
@@ -407,6 +267,71 @@ export function TrainingPlanPage() {
   );
   const weeks = useMemo(() => (active ? groupWeeks(active) : []), [active]);
   const position = useMemo(() => (active ? planPosition(active) : null), [active]);
+  // Moving sessions about: `sessions` is the plan on screen, nothing is saved yet.
+  const [steps, setSteps] = useState<TrainingPlanSession[][] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const sessions = steps?.at(-1) ?? active?.sessions ?? [];
+  const shown = active && steps ? { ...active, sessions } : active;
+  const moves = active && steps ? pendingMoves(active.sessions, sessions) : [];
+  const movedIds = new Set(moves.map((m) => m.session_id));
+  const clashes = active && steps ? newHardPairs(active.sessions, sessions) : [];
+  const resend = moves
+    .map((m) => sessions.find((s) => s.id === m.session_id))
+    .filter((s): s is TrainingPlanSession => s?.garmin_pushed_at != null);
+  const canMove =
+    active != null &&
+    active.sessions.some((s) =>
+      weeks.some((w) => [1, 2, 3, 4, 5, 6, 7].some((day) => whyNot(active, s.id, { week: w.number, day }) == null)),
+    );
+
+  function onMove(id: number, to: Spot) {
+    if (!shown || !steps) return;
+    const next = moveSession(shown, id, to);
+    if (next === shown.sessions) return;
+    setSteps([...steps, next]);
+    // The card is redrawn in its new day; keep the keyboard on it.
+    window.requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`.grip[data-session="${id}"]`)?.focus({ preventScroll: true }),
+    );
+  }
+
+  async function saveMoves() {
+    if (!active) return;
+    setSaving(true);
+    try {
+      await api.moveSessions(active.id, moves);
+    } catch (err) {
+      setToast({ text: err instanceof Error ? err.message : "Could not move those sessions.", tone: "bad" });
+      setSaving(false);
+      return;
+    }
+    const count = `${moves.length} ${moves.length === 1 ? "session" : "sessions"} moved.`;
+    if (!pushConnected || !resend.length) {
+      setToast({ text: count, tone: "good" });
+    } else {
+      setToast({ text: `${count} Updating Garmin…`, tone: "busy", visual: <WatchSend sent={null} /> });
+      const failed: Record<number, string> = {};
+      for (const s of resend) {
+        try {
+          const result = await api.pushSessionToGarmin(s.id);
+          if (!result.ok) failed[s.id] = result.error ?? "Push failed";
+        } catch (err) {
+          failed[s.id] = err instanceof Error ? err.message : "Could not send to Garmin.";
+        }
+      }
+      const missed = Object.keys(failed).length;
+      setSessionErrors((prev) => ({ ...prev, ...failed }));
+      setToast(
+        missed
+          ? { text: `${count} Garmin did not take ${missed}: retry from the calendar.`, tone: "bad" }
+          : { text: `${count} Garmin is up to date.`, tone: "good", visual: <WatchSend sent={resend.length} /> },
+      );
+    }
+    plans.reload();
+    setSteps(null);
+    setSaving(false);
+  }
+
   const pending = (proposals.data?.items ?? []).filter((p) => p.status === "pending");
   const accepted = (proposals.data?.items ?? []).filter((p) => p.status === "accepted");
   const pushConnected = pushStatus?.status === "connected";
@@ -423,12 +348,13 @@ export function TrainingPlanPage() {
       delete next[sessionId];
       return next;
     });
+    setToast({ text: "Sending to your watch…", tone: "busy", visual: <WatchSend sent={null} /> });
     try {
       const result = await api.pushSessionToGarmin(sessionId);
       plans.reload();
       if (result.ok) {
         const msg = result.detail ?? "Sent to Garmin.";
-        setToast({ text: msg, tone: "good" });
+        setToast({ text: msg, tone: "good", visual: <WatchSend sent={1} /> });
         announce(msg);
       } else {
         const err = result.error ?? "Push failed";
@@ -449,6 +375,7 @@ export function TrainingPlanPage() {
   async function onPushWeek(weekNumber: number) {
     if (!active) return;
     setBusyWeek(weekNumber);
+    setToast({ text: `Sending week ${weekNumber}…`, tone: "busy", visual: <WatchSend sent={null} /> });
     try {
       const result = await api.pushWeekToGarmin(active.id, weekNumber);
       plans.reload();
@@ -462,7 +389,11 @@ export function TrainingPlanPage() {
         result.failed === 0
           ? `Week ${weekNumber}: ${result.pushed} sent to Garmin.`
           : `Week ${weekNumber}: ${result.pushed} sent, ${result.failed} failed.`;
-      setToast({ text: msg, tone: result.failed ? "bad" : "good" });
+      setToast({
+        text: msg,
+        tone: result.failed ? "bad" : "good",
+        visual: result.failed ? undefined : <WatchSend sent={result.pushed} />,
+      });
       announce(msg);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : "Could not send week to Garmin.";
@@ -473,10 +404,14 @@ export function TrainingPlanPage() {
     }
   }
 
-  async function act(id: number, work: () => Promise<unknown>, done: string, touchesPlan: boolean) {
+  async function act(id: number, work: () => Promise<unknown>, done: string, touchesPlan: boolean, flip = false) {
     setActingId(id);
     try {
       await work();
+      if (flip && movesOnRequest()) {
+        setFlippedId(id);
+        await new Promise((resolve) => window.setTimeout(resolve, 1300));
+      }
       proposals.reload();
       if (touchesPlan) plans.reload();
       setToast({ text: done, tone: "good" });
@@ -484,6 +419,7 @@ export function TrainingPlanPage() {
       setToast({ text: err instanceof Error ? err.message : "That did not work. Try again.", tone: "bad" });
     } finally {
       setActingId(null);
+      setFlippedId(null);
     }
   }
 
@@ -572,7 +508,8 @@ export function TrainingPlanPage() {
               plan={active}
               busy={actingId != null}
               working={actingId === p.id}
-              onAccept={() => void act(p.id, () => api.acceptProposal(p.id), "Accepted. The plan is updated.", true)}
+              flipped={flippedId === p.id}
+              onAccept={() => void act(p.id, () => api.acceptProposal(p.id), "Accepted. The plan is updated.", true, true)}
               onReject={() => void act(p.id, () => api.rejectProposal(p.id), "Rejected. The plan stays as it was.", false)}
             />
           ))}
@@ -599,15 +536,26 @@ export function TrainingPlanPage() {
         {active && position && weeks.length ? (
           <section className="band" aria-label="Sessions">
             <div className="band-head">
-              <h2>Every session</h2>
-              <p className="num">
-                {active.sessions.filter((s) => s.completed_activity_id != null).length} of{" "}
-                {active.sessions.length} done
-              </p>
+              <div>
+                <h2>{steps ? "Move sessions" : "Every session"}</h2>
+                <p className="num">
+                  {steps
+                    ? "Drag a session to another day, or use its arrows. Whatever is there swaps places."
+                    : `${active.sessions.filter((s) => s.completed_activity_id != null).length} of ${active.sessions.length} done`}
+                </p>
+              </div>
+              {!steps && canMove ? (
+                <button type="button" className="btn" onClick={() => {
+                    setToast(null);
+                    setSteps([active.sessions]);
+                  }}>
+                  Move sessions
+                </button>
+              ) : null}
             </div>
-            <Calendar
-              plan={active}
-              weeks={weeks}
+            <PlanCalendar
+              plan={shown ?? active}
+              weeks={steps && shown ? groupWeeks(shown, weeks.map((w) => w.number)) : weeks}
               position={position}
               pushConnected={pushConnected}
               busySessionId={busySessionId}
@@ -615,29 +563,40 @@ export function TrainingPlanPage() {
               sessionErrors={sessionErrors}
               onPushSession={(id) => void onPushSession(id)}
               onPushWeek={(n) => void onPushWeek(n)}
+              onMove={steps ? onMove : undefined}
+              moved={movedIds}
             />
+            {steps ? (
+              <div className="move-bar">
+                <div role="status">
+                  <strong className="num">
+                    {moves.length
+                      ? `${moves.length} ${moves.length === 1 ? "session" : "sessions"} moved`
+                      : "Nothing moved yet"}
+                  </strong>
+                  {clashes.map((pair) => (
+                    <p key={pair.map((s) => s.id).join("-")} className="clash">
+                      {clashText(pair)}
+                    </p>
+                  ))}
+                </div>
+                <div className="btn-row">
+                  <button type="button" className="btn" disabled={saving || steps.length < 2} onClick={() => setSteps(steps.slice(0, -1))}>
+                    Undo
+                  </button>
+                  <button type="button" className="btn" disabled={saving} onClick={() => setSteps(null)}>
+                    Cancel
+                  </button>
+                  <button type="button" className="btn btn-primary" disabled={saving || !moves.length} onClick={() => void saveMoves()}>
+                    {saving ? "Saving…" : pushConnected && resend.length ? "Save and update Garmin" : "Save"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </section>
         ) : null}
 
-        <section className="band">
-          <div className="band-head">
-            <h2>The road to the 2027 half</h2>
-          </div>
-          <ol className="road" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {ROAD.map((leg) => (
-              <li key={leg.name} data-kind={leg.race ? "race" : undefined}>
-                <h3>{leg.name}</h3>
-                <p>{leg.goal}</p>
-                <p className="soft">{leg.week}</p>
-                {leg.race ? (
-                  <p>
-                    <strong>{leg.race}</strong>
-                  </p>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-        </section>
+        <Road />
       </div>
       <Toast toast={toast} onClose={closeToast} />
     </>

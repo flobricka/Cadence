@@ -1,26 +1,35 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { Effort } from "../api/types";
+import type { BlockId, Effort } from "../api/types";
 import { ArchiveTable } from "../components/ArchiveTable";
+import { Choice } from "../components/Choice";
 import { EffortPlot } from "../components/EffortPlot";
-import { Empty, Problem } from "../components/Feedback";
+import { Empty, Problem, Toast, type ToastMessage } from "../components/Feedback";
+import { OverviewGrid } from "../components/OverviewGrid";
 import { RunRow } from "../components/RunRow";
 import { ThisWeek } from "../components/ThisWeek";
 import { TwelveWeeks } from "../components/TwelveWeeks";
 import { YearTrack } from "../components/YearTrack";
 import { ChevronLeft, ChevronRight, LinkIcon } from "../layout/icons";
 import { aerobicEfficiencyPoints, meanMetersPerBeat, splitByWindow } from "../lib/analytics";
-import { formatDuration, formatKmShort, isRun } from "../lib/format";
+import { LENSES, type Lens } from "../lib/lens";
+import { formatDistanceWhole, formatDuration, isRun } from "../lib/format";
+import { goalYears } from "../lib/races";
 import { useLoad } from "../lib/useLoad";
 
 const ARCHIVE_YEAR_FROM = 2017;
 const SPORTS = [
-  { value: "", label: "All sports" },
-  { value: "running", label: "Running" },
-  { value: "cycling", label: "Cycling" },
+  { value: "", label: "All" },
+  { value: "running", label: "Runs" },
+  { value: "cycling", label: "Rides" },
 ];
+const LENS_COPY: Record<Lens, string> = {
+  distance: "Each spike is a day, as long as the distance you covered.",
+  time: "Each spike is a day, as long as the time you spent moving.",
+  climb: "Each spike is a day, as long as the climb.",
+};
 
 function ordinal(n: number): string {
   const words = ["", "First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth"];
@@ -58,7 +67,10 @@ export function DashboardPage() {
       ? requested
       : thisYear;
   const sport = searchParams.get("sport") ?? "";
+  const lens = LENSES.find((l) => l.value === searchParams.get("show"))?.value ?? "distance";
   const [copied, setCopied] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
 
   const loadBase = useCallback(async () => {
     const [list, archive, prs, plans] = await Promise.all([
@@ -71,7 +83,16 @@ export function DashboardPage() {
   }, [thisYear]);
   const base = useLoad(loadBase, "Could not load your training.");
 
-  const loadHeatmap = useCallback(() => api.getHeatmap(year), [year]);
+  const loadHeatmap = useCallback(async () => {
+    const [current, previous] = await Promise.all([
+      api.getHeatmap(year, sport || undefined),
+      // Only for the comparison; the year stands on its own without it.
+      year > ARCHIVE_YEAR_FROM
+        ? api.getHeatmap(year - 1, sport || undefined).catch(() => null)
+        : null,
+    ]);
+    return { current, previous };
+  }, [year, sport]);
   const heat = useLoad(loadHeatmap, "Could not load that year.");
 
   const loadFiltered = useCallback(
@@ -108,10 +129,17 @@ export function DashboardPage() {
     plan: null,
   };
   const firstYear = archive?.first_year ?? thisYear;
-  const laps = useMemo(
-    () => (archive?.ridgeline ?? []).filter((r) => r.year >= firstYear && r.year < year),
-    [archive, firstYear, year],
-  );
+  const laps = useMemo(() => {
+    const earlier = (archive?.ridgeline ?? []).filter((r) => r.year >= firstYear && r.year < year);
+    if (sport !== "running" && sport !== "cycling") return earlier;
+    return earlier.map((lap) => {
+      const months = Array.from({ length: 12 }, () => 0);
+      for (const m of archive?.monthly_by_sport ?? []) {
+        if (m.year === lap.year) months[m.month - 1] = m[sport];
+      }
+      return { ...lap, months };
+    });
+  }, [archive, firstYear, year, sport]);
 
   const efficiency = useMemo(() => {
     const windows = splitByWindow(
@@ -129,7 +157,112 @@ export function DashboardPage() {
 
   const change = efficiency.change == null ? null : Math.round(efficiency.change * 100);
   const longest = Math.max(1, ...activities.slice(0, 6).map((a) => a.distance_m ?? 0));
+  const years = goalYears((prs?.efforts ?? []).map((e) => ({ race_date: e.race_date ?? null })));
   const isEmpty = archive != null && archive.total_activities === 0;
+
+  const blocks: Record<BlockId, ReactNode> = {
+    week: <ThisWeek activities={activities} plan={plan} />,
+    twelve: <TwelveWeeks activities={activities} />,
+    goals: prs ? (
+      <>
+        <div className="band-head">
+          <h2>Three times to beat{years ? ` in ${years}` : ""}</h2>
+          <Link to="/kpis">Race the goals</Link>
+        </div>
+        <ul className="goal-list">
+          {prs.efforts.map((e) => (
+            <Goal key={e.label} effort={e} />
+          ))}
+        </ul>
+      </>
+    ) : null,
+    latest: (
+      <>
+        <div className="band-head">
+          <h2>Latest</h2>
+          <Link to="/activities">All activities</Link>
+        </div>
+        <div style={{ borderTop: "1.5px solid var(--ink)" }}>
+          {activities.slice(0, 6).map((a) => (
+            <RunRow key={a.id} activity={a} max={longest} showMonth />
+          ))}
+        </div>
+      </>
+    ),
+    beats:
+      efficiency.points.length > 3 ? (
+        <>
+          <div className="band-head">
+            <div>
+              <h2>
+                {change == null || Math.abs(change) < 3
+                  ? "About the same ground on every heartbeat"
+                  : change > 0
+                    ? `${change}% further on every heartbeat`
+                    : `${-change}% less ground on every heartbeat`}
+              </h2>
+              <p className="soft num">
+                {efficiency.recent != null
+                  ? `${efficiency.recent.toFixed(2)} m a beat over the last 90 days`
+                  : ""}
+                {efficiency.prior != null ? `, ${efficiency.prior.toFixed(2)} m in the 90 before.` : "."}
+              </p>
+            </div>
+            <div className="legend">
+              <span>
+                <i style={{ background: "var(--mark-run)" }} />
+                Last 90 days
+              </span>
+              <span>
+                <i style={{ background: "var(--mark-other)" }} />
+                90 days before
+              </span>
+            </div>
+          </div>
+          <EffortPlot points={efficiency.points} />
+        </>
+      ) : null,
+    archive: archive ? (
+      <>
+        <div className="band-head">
+          <div>
+            <h2>
+              {formatDistanceWhole(archive.total_distance_m)} since{" "}
+              {firstYear}
+            </h2>
+            <p className="soft">
+              {archive.total_activities.toLocaleString()} activities, every month on one
+              scale.
+            </p>
+          </div>
+          <div className="choice" role="group" aria-label="Sport">
+            {SPORTS.map((s) => (
+              <button
+                key={s.value}
+                type="button"
+                aria-pressed={sport === s.value}
+                onClick={() => setParam("sport", s.value || null)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {filtered.error ? (
+          <Problem message={filtered.error} onRetry={filtered.reload} />
+        ) : (
+          <ArchiveTable
+            archive={(sport && filtered.data) || archive}
+            year={year}
+            onYear={(y) => {
+              showYear(y);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          />
+        )}
+      </>
+    ) : null,
+  };
 
   return (
     <>
@@ -138,9 +271,8 @@ export function DashboardPage() {
           <div className="season-text">
             <h1>{archive && !isEmpty ? `${ordinal(year - firstYear + 1)} lap` : "Your season"}</h1>
             <p className="lede">
-              {laps.length > 0
-                ? "Each spike is a day. Each lane inside is an earlier year, thicker where you ran more."
-                : "Each spike is a day, as long as the distance you covered."}
+              {LENS_COPY[lens]}
+              {laps.length > 0 ? " Each lane inside is an earlier year, thicker in the bigger months." : ""}
             </p>
             <div className="btn-row">
               <div className="stepper">
@@ -170,17 +302,27 @@ export function DashboardPage() {
                 {copied ? <span className="small">Copied</span> : <LinkIcon />}
               </button>
             </div>
+            <div className="lenses">
+              <Choice label="Spikes show" options={LENSES} value={lens} onChange={(v) => setParam("show", v === "distance" ? null : v)} />
+              <Choice label="Sport" options={SPORTS} value={sport} onChange={(v) => setParam("sport", v || null)} />
+            </div>
             {heat.data ? (
               <p className="num">
-                {heat.data.year === thisYear && heat.data.current_streak > 1
-                  ? `${heat.data.current_streak} days in a row now. `
+                {heat.data.current.year === thisYear && heat.data.current.current_streak > 1
+                  ? `${heat.data.current.current_streak} days in a row now. `
                   : ""}
-                Longest streak {heat.data.longest_streak} {heat.data.longest_streak === 1 ? "day" : "days"}.
+                Longest streak {heat.data.current.longest_streak} {heat.data.current.longest_streak === 1 ? "day" : "days"}.
               </p>
             ) : null}
           </div>
           {heat.data ? (
-            <YearTrack heatmap={heat.data} laps={laps} onYear={showYear} />
+            <YearTrack
+              heatmap={heat.data.current}
+              previous={heat.data.previous}
+              lens={lens}
+              laps={laps}
+              onYear={showYear}
+            />
           ) : (
             <div style={{ aspectRatio: "1 / 0.58" }} aria-busy="true" />
           )}
@@ -207,115 +349,9 @@ export function DashboardPage() {
           </section>
         ) : null}
 
-        {base.data && !isEmpty ? (
-          <>
-            <section className="band split" aria-label="This week">
-              <ThisWeek activities={activities} plan={plan} />
-              <TwelveWeeks activities={activities} />
-            </section>
-
-            {prs ? (
-              <section className="band" aria-label="Race goals">
-                <div className="band-head">
-                  <h2>Three times to beat in 2027</h2>
-                  <Link to="/kpis">Race the goals</Link>
-                </div>
-                <ul className="goal-list">
-                  {prs.efforts.map((e) => (
-                    <Goal key={e.label} effort={e} />
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-
-            <section className="band" aria-label="Recent activities">
-              <div className="band-head">
-                <h2>Latest</h2>
-                <Link to="/activities">All activities</Link>
-              </div>
-              <div style={{ borderTop: "1.5px solid var(--ink)" }}>
-                {activities.slice(0, 6).map((a) => (
-                  <RunRow key={a.id} activity={a} max={longest} showMonth />
-                ))}
-              </div>
-            </section>
-
-            {efficiency.points.length > 3 ? (
-              <section className="band" aria-label="Aerobic efficiency">
-                <div className="band-head">
-                  <div>
-                    <h2>
-                      {change == null || Math.abs(change) < 3
-                        ? "About the same ground on every heartbeat"
-                        : change > 0
-                          ? `${change}% further on every heartbeat`
-                          : `${-change}% less ground on every heartbeat`}
-                    </h2>
-                    <p className="soft num">
-                      {efficiency.recent != null
-                        ? `${efficiency.recent.toFixed(2)} m a beat over the last 90 days`
-                        : ""}
-                      {efficiency.prior != null ? `, ${efficiency.prior.toFixed(2)} m in the 90 before.` : "."}
-                    </p>
-                  </div>
-                  <div className="legend">
-                    <span>
-                      <i style={{ background: "var(--mark-run)" }} />
-                      Last 90 days
-                    </span>
-                    <span>
-                      <i style={{ background: "var(--mark-other)" }} />
-                      90 days before
-                    </span>
-                  </div>
-                </div>
-                <EffortPlot points={efficiency.points} />
-              </section>
-            ) : null}
-
-            {archive ? (
-              <section className="band" aria-label="Archive">
-                <div className="band-head">
-                  <div>
-                    <h2>
-                      {formatKmShort(Math.round(archive.total_distance_m / 1000) * 1000)} since{" "}
-                      {firstYear}
-                    </h2>
-                    <p className="soft">
-                      {archive.total_activities.toLocaleString()} activities, every month on one
-                      scale.
-                    </p>
-                  </div>
-                  <div className="choice" role="group" aria-label="Sport">
-                    {SPORTS.map((s) => (
-                      <button
-                        key={s.value}
-                        type="button"
-                        aria-pressed={sport === s.value}
-                        onClick={() => setParam("sport", s.value || null)}
-                      >
-                        {s.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {filtered.error ? (
-                  <Problem message={filtered.error} onRetry={filtered.reload} />
-                ) : (
-                  <ArchiveTable
-                    archive={(sport && filtered.data) || archive}
-                    year={year}
-                    onYear={(y) => {
-                      showYear(y);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }}
-                  />
-                )}
-              </section>
-            ) : null}
-          </>
-        ) : null}
+        {base.data && !isEmpty ? <OverviewGrid blocks={blocks} onError={(text) => setToast({ text, tone: "bad" })} /> : null}
       </div>
+      <Toast toast={toast} onClose={closeToast} />
     </>
   );
 }

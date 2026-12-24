@@ -14,8 +14,9 @@ import type {
 } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ConfirmButton, State, Toast, type Tone } from "../components/Feedback";
-import { ThemeToggle } from "../layout/ThemeToggle";
-import { formatDate, formatKmShort } from "../lib/format";
+import { LookSettings } from "../components/LookSettings";
+import { SyncLap } from "../components/SyncLap";
+import { formatDate, formatDistanceWhole } from "../lib/format";
 import { describePasskeyError, passkeysSupported, registerPasskey } from "../lib/passkeys";
 import {
   formatLastSyncLabel,
@@ -132,6 +133,7 @@ export function SyncSettingsPage() {
   const [fitBusy, setFitBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
+  const [arrived, setArrived] = useState<number | null>(null);
   const [keyBusy, setKeyBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -267,6 +269,7 @@ export function SyncSettingsPage() {
 
   async function onSyncNow() {
     setSyncBusy(true);
+    setArrived(null);
     setError(null);
     setMessage(null);
     try {
@@ -277,6 +280,7 @@ export function SyncSettingsPage() {
       }
       const result = await api.syncGarmin();
       const finished = result.run.finished_at ?? result.run.started_at;
+      setArrived(result.run.activities_created);
       writeLastSync(finished);
       setLastSync(finished);
       notifySync();
@@ -532,18 +536,21 @@ export function SyncSettingsPage() {
             <h1>{formatLastSyncLabel(lastSync)}</h1>
             <p className="lede num">
               {status
-                ? `${status.archive_count.toLocaleString()} activities and ${formatKmShort(Math.round(status.archive_distance_m / 1000) * 1000)} in your archive.`
+                ? `${status.archive_count.toLocaleString()} activities and ${formatDistanceWhole(status.archive_distance_m)} in your archive.`
                 : "\u00a0"}
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => void onSyncNow()}
-            disabled={syncing}
-          >
-            {syncing ? "Syncing…" : "Sync now"}
-          </button>
+          <div className="sync-now">
+            <SyncLap busy={syncing} count={arrived} />
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void onSyncNow()}
+              disabled={syncing}
+            >
+              {syncing ? "Syncing…" : "Sync now"}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -872,6 +879,14 @@ export function SyncSettingsPage() {
           </div>
         </section>
 
+        <section className="setting" aria-labelledby="set-look">
+          <div>
+            <h2 id="set-look">Look and motion</h2>
+            <p>Saved with your account, so every device matches. Light or dark stays with this one.</p>
+          </div>
+          <LookSettings onError={setError} />
+        </section>
+
         <section className="setting" aria-labelledby="set-files">
           <div>
             <h2 id="set-files">Import and export</h2>
@@ -1087,11 +1102,10 @@ export function SyncSettingsPage() {
 
         <section className="setting" aria-labelledby="set-account">
           <div>
-            <h2 id="set-account">Appearance and account</h2>
+            <h2 id="set-account">Account</h2>
             <p>Signed in as {user?.display_name ?? user?.username}.</p>
           </div>
           <div className="btn-row">
-            <ThemeToggle variant="choice" />
             <button type="button" className="btn" onClick={() => void logout()}>
               Sign out
             </button>

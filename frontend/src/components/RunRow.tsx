@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 
 import type { ActivitySummary } from "../api/types";
-import { formatDuration, formatKmShort, formatPace, markForSport, sportLabel } from "../lib/format";
+import { formatDuration, formatDistance, formatPace, markForSport, sportLabel } from "../lib/format";
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const month = new Intl.DateTimeFormat(undefined, { month: "short" });
@@ -38,7 +38,7 @@ export function RunRow({ activity: a, max, showMonth = false }: RunRowProps) {
                 background: markForSport(a.sport),
               }}
             />
-            {formatKmShort(a.distance_m)}
+            {formatDistance(a.distance_m)}
           </>
         ) : (
           <span className="soft">{formatDuration(a.duration_s)}</span>

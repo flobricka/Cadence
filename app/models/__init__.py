@@ -11,10 +11,12 @@ from app.models.session import Session
 from app.models.sync_run import SyncRun
 from app.models.training_plan import TrainingPlan, TrainingPlanSession
 from app.models.user import User
+from app.models.user_settings import UserSettings
 from app.models.webauthn import WebAuthnChallenge, WebAuthnCredential
 
 __all__ = [
     "User",
+    "UserSettings",
     "Session",
     "Activity",
     "ActivityStream",

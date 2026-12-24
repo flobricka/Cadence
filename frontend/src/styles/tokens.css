@@ -65,7 +65,7 @@
 
   --mark-run: #ff7a45;
   --mark-ride: #5f9fee;
-  --mark-other: #8797a3;
+  --mark-other: #6c7a86;
   --target: #ffd45a;
   --done: #7cc767;
 
@@ -91,4 +91,119 @@
 }
 :root[data-section="settings"] {
   --field: var(--silver);
+}
+
+/*
+ * Kits. Each replaces the colours above, in light and dark. Run, ride and
+ * other marks stay apart with colour-vision deficiency in every one.
+ */
+:root[data-kit="lilac"] {
+  --subtle: #f1eef6;
+  --line: #dad4e3;
+  --ink: #24183f;
+  --ink-soft: #5f5478;
+  --sky: #cdbcf0;
+  --orange: #ffb08a;
+  --lawn: #b9e0c2;
+  --sun: #ffd766;
+  --silver: #e0dbe8;
+  --track: #5a3fa3;
+  --mark-run: #ee4f1b;
+  --mark-ride: #5a3fa3;
+  --mark-other: #948da3;
+  --button: #24183f;
+}
+
+:root[data-kit="lilac"][data-theme="dark"] {
+  --ground: #161022;
+  --raised: #221a33;
+  --subtle: #281f3b;
+  --line: #3d3153;
+  --ink: #f1edf8;
+  --ink-soft: #b5a9ca;
+  --sky: #3b2a6b;
+  --orange: #6e3019;
+  --lawn: #214d36;
+  --sun: #5c4708;
+  --silver: #372d4a;
+  --track: #7a5cd0;
+  --mark-run: #f5703c;
+  --mark-ride: #9a7ff0;
+  --mark-other: #776f88;
+  --button: #f1edf8;
+  --on-button: #24183f;
+}
+
+:root[data-kit="tartan"] {
+  --subtle: #f6efec;
+  --line: #e2d6d1;
+  --ink: #2e1512;
+  --ink-soft: #6f524c;
+  --sky: #f7cdbf;
+  --orange: #f3a07f;
+  --lawn: #c9dcae;
+  --sun: #fbd27a;
+  --silver: #e7ddd8;
+  --track: #b03e2c;
+  --mark-run: #1f63b5;
+  --mark-ride: #b85200;
+  --mark-other: #a39894;
+  --button: #2e1512;
+}
+
+:root[data-kit="tartan"][data-theme="dark"] {
+  --ground: #1d100e;
+  --raised: #2b1a17;
+  --subtle: #33201c;
+  --line: #4c332d;
+  --ink: #f9efec;
+  --ink-soft: #cdb2aa;
+  --sky: #5e221a;
+  --orange: #70341a;
+  --lawn: #34491f;
+  --sun: #5c4708;
+  --silver: #40302b;
+  --track: #b84a37;
+  --mark-run: #5b97e6;
+  --mark-ride: #d68428;
+  --mark-other: #7d6e69;
+  --button: #f9efec;
+  --on-button: #2e1512;
+}
+
+:root[data-kit="cinder"] {
+  --subtle: #eff3ea;
+  --line: #d4dccd;
+  --ink: #17291a;
+  --ink-soft: #4f6252;
+  --sky: #cfe0b2;
+  --orange: #f3b488;
+  --lawn: #a8d3a3;
+  --sun: #f5d76c;
+  --silver: #dce1d3;
+  --track: #35683a;
+  --mark-run: #e8501f;
+  --mark-ride: #1f63b5;
+  --mark-other: #8a9488;
+  --button: #17291a;
+}
+
+:root[data-kit="cinder"][data-theme="dark"] {
+  --ground: #0f1a11;
+  --raised: #18261a;
+  --subtle: #1d2d20;
+  --line: #314636;
+  --ink: #eef5ec;
+  --ink-soft: #a9bda9;
+  --sky: #264a2b;
+  --orange: #67341a;
+  --lawn: #1d5138;
+  --sun: #5a4a0c;
+  --silver: #2c3a2e;
+  --track: #43804a;
+  --mark-run: #f0642f;
+  --mark-ride: #4f93e6;
+  --mark-other: #78877a;
+  --button: #eef5ec;
+  --on-button: #17291a;
 }

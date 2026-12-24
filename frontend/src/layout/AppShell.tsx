@@ -1,7 +1,10 @@
-import { useEffect, useLayoutEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { useEffect, useLayoutEffect, useState, type MouseEvent } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
+import { RecordTape } from "../components/RecordTape";
+import { laneChange } from "../lib/laneChange";
+import { useSettings } from "../lib/settings";
 import { formatLastSyncLabel, readLastSync, writeLastSync } from "../lib/syncMeta";
 import { BrandMark, NAV_ICONS } from "./icons";
 import { NAV_ITEMS, sectionFor } from "./nav";
@@ -10,6 +13,8 @@ import { ThemeToggle } from "./ThemeToggle";
 export function AppShell() {
   const { pathname } = useLocation();
   const section = sectionFor(pathname);
+  const navigate = useNavigate();
+  const { settings } = useSettings();
   const [syncLabel, setSyncLabel] = useState("");
 
   useEffect(() => {
@@ -46,6 +51,15 @@ export function AppShell() {
     window.scrollTo(0, 0);
   }, [pathname]);
 
+  /** Left clicks change lanes; new tabs, middle clicks and the current page stay ordinary. */
+  function changeSection(event: MouseEvent<HTMLAnchorElement>, to: string) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (to === pathname) return;
+    event.preventDefault();
+    const order = NAV_ITEMS.findIndex((item) => item.key === sectionFor(to).key);
+    laneChange(() => navigate(to), order < NAV_ITEMS.indexOf(section));
+  }
+
   return (
     <>
       <a className="skip" href="#main">
@@ -53,13 +67,18 @@ export function AppShell() {
       </a>
       <header className="topbar">
         <div className="wrap">
-          <Link className="brand" to="/">
+          <Link className="brand" to="/" onClick={(e) => changeSection(e, "/")}>
             <BrandMark />
             Cadence
           </Link>
           <nav className="topnav" aria-label="Main">
             {NAV_ITEMS.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end}>
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                onClick={(e) => changeSection(e, item.to)}
+              >
                 {item.label}
               </NavLink>
             ))}
@@ -72,12 +91,19 @@ export function AppShell() {
       </header>
 
       <main id="main" tabIndex={-1}>
-        <Outlet />
+        {/* A new unit redraws every distance. Settings redraws itself, and keeps what is typed. */}
+        <Outlet key={section.key === "settings" ? "settings" : settings.interface.unit} />
       </main>
+      <RecordTape />
 
       <nav className="tabs" aria-label="Main, mobile">
         {NAV_ITEMS.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.end}>
+          <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                onClick={(e) => changeSection(e, item.to)}
+              >
             {NAV_ICONS[item.key]}
             {item.label}
           </NavLink>

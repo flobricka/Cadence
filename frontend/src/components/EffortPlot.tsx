@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { formatPace } from "../lib/format";
+import { formatPace, formatPaceClock } from "../lib/format";
+import { currentUnit, paceInUnit } from "../lib/units";
 import { useWidth } from "../lib/useSize";
 
 export interface EffortPoint {
@@ -34,6 +35,7 @@ export function EffortPlot({ points }: { points: EffortPoint[] }) {
   const y1 = Math.max(...hrs) + 5;
   const x = (pace: number) => pad.l + ((x0 - pace) / (x0 - x1)) * (width - pad.l - pad.r);
   const y = (hr: number) => pad.t + ((y1 - hr) / (y1 - y0)) * (height - pad.t - pad.b);
+  const perUnit = paceInUnit(1);
   const paceStep = x0 - x1 > 150 || width < 420 ? 60 : 30;
 
   return (
@@ -69,13 +71,13 @@ export function EffortPlot({ points }: { points: EffortPoint[] }) {
             </text>
           </g>
         ))}
-        {ticks(x1, x0, paceStep).map((v) => (
+        {ticks(x1 * perUnit, x0 * perUnit, paceStep).map((n) => n / perUnit).map((v) => (
           <text key={v} className="axis" x={x(v)} y={height - pad.b + 20} textAnchor="middle">
-            {formatPace(v).replace("/km", "")}
+            {formatPaceClock(v)}
           </text>
         ))}
         <text className="axis" x={width - pad.r} y={height - 6} textAnchor="end">
-          Pace per km, faster to the right
+          Pace per {currentUnit()}, faster to the right
         </text>
         <text className="axis" x={pad.l + 6} y={pad.t + 6}>
           bpm
