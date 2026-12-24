@@ -18,6 +18,10 @@ class TrainingPlanSessionOut(BaseModel):
     zones: str | None
     notes: str | None
     completed_activity_id: int | None
+    garmin_workout_id: str | None = None
+    garmin_scheduled_date: date | None = None
+    garmin_pushed_at: datetime | None = None
+    garmin_push_error: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

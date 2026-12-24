@@ -14,6 +14,10 @@ import type {
   ApiErrorBody,
   DashboardArchive,
   GarminKeyStored,
+  GarminPushConnectResult,
+  GarminPushConnectionStatus,
+  GarminPushSessionResult,
+  GarminPushWeekResult,
   GarminStatus,
   GarminSyncResult,
   Heatmap,
@@ -235,6 +239,49 @@ export const api = {
       method: "POST",
       body: JSON.stringify(days != null ? { days } : {}),
     });
+  },
+
+  garminPushStatus(): Promise<GarminPushConnectionStatus> {
+    return request<GarminPushConnectionStatus>("/api/v1/garmin-push/status");
+  },
+
+  garminPushConnect(email: string, password: string): Promise<GarminPushConnectResult> {
+    return request<GarminPushConnectResult>("/api/v1/garmin-push/connect", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+  },
+
+  garminPushVerifyMfa(mfaTicket: string, mfaCode: string): Promise<GarminPushConnectResult> {
+    return request<GarminPushConnectResult>("/api/v1/garmin-push/verify-mfa", {
+      method: "POST",
+      body: JSON.stringify({ mfa_ticket: mfaTicket, mfa_code: mfaCode }),
+    });
+  },
+
+  garminPushImportToken(bundle: string): Promise<GarminPushConnectResult> {
+    return request<GarminPushConnectResult>("/api/v1/garmin-push/import-token", {
+      method: "POST",
+      body: JSON.stringify({ bundle }),
+    });
+  },
+
+  garminPushDisconnect(): Promise<{ status: "disconnected"; detail: string }> {
+    return request("/api/v1/garmin-push/connection", { method: "DELETE" });
+  },
+
+  pushSessionToGarmin(sessionId: number): Promise<GarminPushSessionResult> {
+    return request<GarminPushSessionResult>(
+      `/api/v1/plans/sessions/${sessionId}/push-garmin`,
+      { method: "POST" },
+    );
+  },
+
+  pushWeekToGarmin(planId: number, weekNumber: number): Promise<GarminPushWeekResult> {
+    return request<GarminPushWeekResult>(
+      `/api/v1/plans/${planId}/weeks/${weekNumber}/push-garmin`,
+      { method: "POST" },
+    );
   },
 
   passkeyRegisterOptions(): Promise<PublicKeyCredentialCreationOptionsJSON> {

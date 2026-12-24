@@ -52,6 +52,13 @@ Internet → Caddy (TLS :443)
 | POST | `/integrations/garmin/key` | session |
 | DELETE | `/integrations/garmin/key` | session |
 | POST | `/integrations/garmin/sync` | session |
+| GET | `/garmin-push/status` | session |
+| POST | `/garmin-push/connect` | session |
+| POST | `/garmin-push/verify-mfa` | session |
+| POST | `/garmin-push/import-token` | session |
+| DELETE | `/garmin-push/connection` | session |
+| POST | `/plans/sessions/{id}/push-garmin` | session |
+| POST | `/plans/{id}/weeks/{n}/push-garmin` | session |
 | GET / POST / DELETE | `/mcp/tokens`, `/mcp/tokens/{id}` | session |
 
 ### MCP (`/mcp`)
@@ -73,8 +80,23 @@ JSON-RPC 2.0 methods: `initialize`, `tools/list`, `tools/call`, `ping`.
 | `update_activity` | `write:activities` | `MCP_ENABLED` + `MCP_WRITE_ENABLED` |
 | `create_coaching_proposal` | `write:coaching` | `MCP_ENABLED` + `MCP_WRITE_ENABLED` |
 | `upsert_training_plan` | `write:plans` | `MCP_ENABLED` + `MCP_WRITE_ENABLED` |
+| `push_session_to_garmin` | `write:plans` | `MCP_ENABLED` + `MCP_WRITE_ENABLED` |
+| `push_week_to_garmin` | `write:plans` | `MCP_ENABLED` + `MCP_WRITE_ENABLED` |
 
 Write tools are omitted from `tools/list` when `MCP_WRITE_ENABLED=false` (default) and `tools/call` returns JSON-RPC `-32003` with `"MCP write tools are disabled"`. Coaching proposals are always review-before-apply (never auto-applied). Tokens are created in **Sync & Settings**; plaintext is shown once; only SHA-256 digests are stored.
+
+### Garmin Workout Push (OVH IP fallback)
+
+Garmin SSO sometimes blocks datacenter IPs. On a home computer:
+
+```bash
+pip install 'garminconnect>=0.3.22'
+python scripts/export_garmin_tokens.py --out garmin_tokens.json
+```
+
+Then in **Sync & settings → Garmin Workout Push**, paste or upload the JSON
+(or `--base64` output). Cadence encrypts it with `FERNET_KEY` and never echoes
+the raw tokens. Session passwords are never stored.
 
 ### SPA views
 
@@ -82,7 +104,7 @@ Write tools are omitted from `tools/list` when `MCP_WRITE_ENABLED=false` (defaul
 2. **Races** (`/kpis`): 5K / 10K / half against the 2027 goals as lanes, pace band, longest activity and biggest climb
 3. **Activities** (`/activities`): by month, filtered by sport; each one replays on its route with linked pace, heart-rate and elevation charts, zones and splits
 4. **Plan** (`/plan`): current week, coaching suggestions (review before apply), session calendar, road to the 2027 half
-5. **Settings** (`/sync`): Garmin Personal API, sync, CSV/FIT import, JSON export, passkeys, **MCP tokens**, appearance
+5. **Settings** (`/sync`): Garmin Personal API, **Garmin Workout Push**, sync, CSV/FIT import, JSON export, passkeys, MCP tokens, appearance
 
 ## Local development
 

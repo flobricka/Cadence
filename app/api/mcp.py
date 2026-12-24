@@ -211,6 +211,17 @@ async def _dispatch_one(
                 data={"scope": exc.required},
             ),
         ).model_dump(exclude_none=True)
+    except PermissionError as exc:
+        if is_notification:
+            return None
+        return JsonRpcResponse(
+            id=req_id,
+            error=JsonRpcError(
+                code=FORBIDDEN_SCOPE,
+                message=str(exc),
+                data={"required": "MCP_WRITE_ENABLED"},
+            ),
+        ).model_dump(exclude_none=True)
     except ValueError as exc:
         if is_notification:
             return None

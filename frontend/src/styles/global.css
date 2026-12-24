@@ -1688,6 +1688,114 @@ a.week-bar:hover {
   display: none;
 }
 
+/* Garmin Workout Push -------------------------------------------------------------- */
+
+.week-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.garmin-push-banner {
+  margin: 0 0 14px;
+  font-size: 0.9375rem;
+}
+
+.garmin-push-banner a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.garmin-push-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    opacity 180ms ease-out,
+    transform 180ms ease-out;
+}
+
+.garmin-push-pill:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.garmin-push-pill[data-state="sending"] {
+  border-style: dashed;
+  opacity: 0.85;
+  cursor: wait;
+}
+
+.garmin-push-pill[data-state="synced"] {
+  border-color: var(--line);
+  color: var(--good);
+}
+
+.garmin-push-pill[data-state="error"] {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.garmin-push-pill[data-state="disabled"],
+.garmin-push-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.garmin-push-error {
+  margin: 4px 0 0;
+  color: var(--bad);
+  font-size: 0.8125rem;
+}
+
+.garmin-push-flow,
+.form-stack {
+  display: grid;
+  gap: 14px;
+  padding-block: 8px 4px;
+}
+
+.form-stack .input input,
+.form-stack .input textarea {
+  font-size: 16px;
+}
+
+.linkish {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.linkish:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.garmin-push-disclosure {
+  align-items: start;
+}
+
 /* Motion & small screens ----------------------------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
@@ -1813,6 +1921,22 @@ a.week-bar:hover {
     gap: 10px;
     align-items: baseline;
     padding: 18px 0 8px;
+  }
+
+  .week-head {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+  }
+
+  .calendar td .session-foot {
+    justify-content: flex-end;
+  }
+
+  .garmin-push-pill {
+    margin-left: auto;
   }
 }
 

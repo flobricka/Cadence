@@ -93,6 +93,9 @@ const { apiMock } = vi.hoisted(() => ({
     acceptProposal: vi.fn(),
     rejectProposal: vi.fn(),
     undoProposal: vi.fn(),
+    garminPushStatus: vi.fn(),
+    pushSessionToGarmin: vi.fn(),
+    pushWeekToGarmin: vi.fn(),
   },
 }));
 
@@ -120,6 +123,12 @@ function renderPage() {
 describe("TrainingPlanPage proposals", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMock.garminPushStatus.mockResolvedValue({
+      status: "disconnected",
+      source: null,
+      expires_at: null,
+      updated_at: null,
+    });
     apiMock.listTrainingPlans.mockResolvedValue({ items: [basePlan], total: 1 });
     apiMock.listProposals.mockResolvedValue({
       items: [pendingProposal, acceptedProposal],
@@ -287,5 +296,130 @@ describe("TrainingPlanPage proposals", () => {
     await user.click(undo);
     await waitFor(() => expect(apiMock.undoProposal).toHaveBeenCalledWith(43));
     await waitFor(() => expect(apiMock.listTrainingPlans).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("TrainingPlanPage Garmin push states", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMock.listProposals.mockResolvedValue({ items: [], total: 0 });
+    apiMock.listTrainingPlans.mockResolvedValue({ items: [basePlan], total: 1 });
+    apiMock.garminPushStatus.mockResolvedValue({
+      status: "disconnected",
+      source: null,
+      expires_at: null,
+      updated_at: null,
+    });
+  });
+
+  it("shows a single not-connected banner and disabled push pills", async () => {
+    renderPage();
+    expect(
+      await screen.findByText(/Connect Garmin Workout Push in Sync/i),
+    ).toBeInTheDocument();
+    const sendButtons = await screen.findAllByRole("button", { name: /Send to Garmin|Send week/i });
+    expect(sendButtons.length).toBeGreaterThan(0);
+    for (const btn of sendButtons) {
+      expect(btn).toBeDisabled();
+    }
+    expect(screen.getAllByText(/Connect Garmin Workout Push/i)).toHaveLength(1);
+  });
+
+  it("pushes a session when connected (ready → sending → synced)", async () => {
+    const user = userEvent.setup();
+    apiMock.garminPushStatus.mockResolvedValue({
+      status: "connected",
+      source: "credentials",
+      expires_at: null,
+      updated_at: "2026-12-21T00:00:00Z",
+    });
+    apiMock.pushSessionToGarmin.mockResolvedValue({
+      session_id: 10,
+      ok: true,
+      garmin_workout_id: "99",
+      garmin_scheduled_date: "2025-10-06",
+      garmin_pushed_at: "2026-12-21T12:00:00Z",
+      error: null,
+      detail: "Sent to Garmin for 2025-10-06",
+    });
+    apiMock.listTrainingPlans
+      .mockResolvedValueOnce({ items: [basePlan], total: 1 })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            ...basePlan,
+            sessions: [
+              {
+                ...basePlan.sessions[0]!,
+                garmin_workout_id: "99",
+                garmin_scheduled_date: "2025-10-06",
+                garmin_pushed_at: "2026-12-21T12:00:00Z",
+                garmin_push_error: null,
+              },
+            ],
+          },
+        ],
+        total: 1,
+      });
+
+    renderPage();
+    const send = await screen.findByRole("button", { name: "Send to Garmin" });
+    expect(send).not.toBeDisabled();
+    await user.click(send);
+    await waitFor(() => expect(apiMock.pushSessionToGarmin).toHaveBeenCalledWith(10));
+    expect(await screen.findByRole("button", { name: /Sent Dec 21/i })).toBeInTheDocument();
+  });
+
+  it("shows error state with retry and inline reason", async () => {
+    const user = userEvent.setup();
+    apiMock.garminPushStatus.mockResolvedValue({
+      status: "connected",
+      source: "token_bundle",
+      expires_at: null,
+      updated_at: null,
+    });
+    apiMock.pushSessionToGarmin.mockResolvedValue({
+      session_id: 10,
+      ok: false,
+      garmin_workout_id: null,
+      garmin_scheduled_date: null,
+      garmin_pushed_at: null,
+      error: "Garmin rate limited",
+    });
+
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Send to Garmin" }));
+    expect(await screen.findByRole("button", { name: /Failed · Retry/i })).toBeInTheDocument();
+    expect(screen.getAllByText("Garmin rate limited").length).toBeGreaterThan(0);
+  });
+
+  it("sends a whole week", async () => {
+    const user = userEvent.setup();
+    apiMock.garminPushStatus.mockResolvedValue({
+      status: "connected",
+      source: "credentials",
+      expires_at: null,
+      updated_at: null,
+    });
+    apiMock.pushWeekToGarmin.mockResolvedValue({
+      plan_id: 1,
+      week_number: 1,
+      pushed: 1,
+      failed: 0,
+      results: [
+        {
+          session_id: 10,
+          ok: true,
+          garmin_workout_id: "1",
+          garmin_scheduled_date: "2025-10-06",
+          garmin_pushed_at: "2026-12-21T12:00:00Z",
+          error: null,
+        },
+      ],
+    });
+
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Send week" }));
+    await waitFor(() => expect(apiMock.pushWeekToGarmin).toHaveBeenCalledWith(1, 1));
   });
 });

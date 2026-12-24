@@ -66,6 +66,13 @@ class TrainingPlanSession(Base):
     completed_activity_id: Mapped[int | None] = mapped_column(
         ForeignKey("activities.id", ondelete="SET NULL"), nullable=True
     )
+    # Garmin Workout Push — idempotent re-push / schedule tracking
+    garmin_workout_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    garmin_scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    garmin_pushed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    garmin_push_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

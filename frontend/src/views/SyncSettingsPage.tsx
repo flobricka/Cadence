@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { ApiError, api } from "../api/client";
 import type {
+  GarminPushConnectionStatus,
   GarminStatus,
   HealthMetricStatus,
   ImportResult,
@@ -28,9 +29,19 @@ const MCP_SCOPE_OPTIONS: Array<{ value: McpScope; label: string }> = [
   { value: "read:plans", label: "Training plans" },
   { value: "read:health", label: "Daily health" },
   { value: "write:activities", label: "Update activities" },
-  { value: "write:plans", label: "Upsert training plans" },
+  { value: "write:plans", label: "Write plans / Garmin push" },
   { value: "write:coaching", label: "Create coaching proposals" },
 ];
+
+const PUSH_STATUS: Record<
+  GarminPushConnectionStatus["status"],
+  { tone: Tone; label: string }
+> = {
+  connected: { tone: "good", label: "Connected" },
+  pending_mfa: { tone: "warn", label: "Pending MFA" },
+  expired: { tone: "warn", label: "Session expired" },
+  disconnected: { tone: "off", label: "Not connected" },
+};
 
 function resultSummary(result: ImportResult): string {
   const parts = [
@@ -140,6 +151,16 @@ export function SyncSettingsPage() {
   const [mcpBusy, setMcpBusy] = useState(false);
   const [createdMcpToken, setCreatedMcpToken] = useState<string | null>(null);
   const [copiedMcp, setCopiedMcp] = useState(false);
+  const [pushStatus, setPushStatus] = useState<GarminPushConnectionStatus | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushConnecting, setPushConnecting] = useState(false);
+  const [pushEmail, setPushEmail] = useState("");
+  const [pushPassword, setPushPassword] = useState("");
+  const [pushMfaTicket, setPushMfaTicket] = useState<string | null>(null);
+  const [pushMfaCode, setPushMfaCode] = useState("");
+  const [pushInlineError, setPushInlineError] = useState<string | null>(null);
+  const [tokenBundle, setTokenBundle] = useState("");
+  const [tokenImportOpen, setTokenImportOpen] = useState(false);
 
   const refreshStatus = useCallback(async () => {
     const next = await api.garminStatus();
@@ -150,6 +171,12 @@ export function SyncSettingsPage() {
     } else {
       setLastSync(readLastSync());
     }
+    return next;
+  }, []);
+
+  const refreshPushStatus = useCallback(async () => {
+    const next = await api.garminPushStatus();
+    setPushStatus(next);
     return next;
   }, []);
 
@@ -168,13 +195,16 @@ export function SyncSettingsPage() {
     void refreshStatus().catch(() => {
       /* ignore bootstrap errors */
     });
+    void refreshPushStatus().catch(() => {
+      /* ignore bootstrap errors */
+    });
     void refreshPasskeys().catch(() => {
       /* ignore bootstrap errors */
     });
     void refreshMcpTokens().catch(() => {
       /* ignore bootstrap errors */
     });
-  }, [refreshStatus, refreshPasskeys, refreshMcpTokens]);
+  }, [refreshStatus, refreshPushStatus, refreshPasskeys, refreshMcpTokens]);
 
   async function onCsv(file: File | null) {
     if (!file) return;
@@ -395,11 +425,104 @@ export function SyncSettingsPage() {
     setError(null);
   }, []);
 
+  async function onPushConnect(e: FormEvent) {
+    e.preventDefault();
+    setPushBusy(true);
+    setPushInlineError(null);
+    setError(null);
+    try {
+      const result = await api.garminPushConnect(pushEmail, pushPassword);
+      if (result.status === "pending_mfa" && result.mfa_ticket) {
+        setPushMfaTicket(result.mfa_ticket);
+        setPushPassword("");
+        setMessage(null);
+      } else {
+        setPushConnecting(false);
+        setPushEmail("");
+        setPushPassword("");
+        setPushMfaTicket(null);
+        setMessage("Garmin Workout Push connected.");
+        await refreshPushStatus();
+      }
+    } catch (err) {
+      setPushInlineError(err instanceof ApiError ? err.message : "Could not connect to Garmin.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function onPushVerifyMfa(e: FormEvent) {
+    e.preventDefault();
+    if (!pushMfaTicket) return;
+    setPushBusy(true);
+    setPushInlineError(null);
+    try {
+      await api.garminPushVerifyMfa(pushMfaTicket, pushMfaCode);
+      setPushConnecting(false);
+      setPushEmail("");
+      setPushPassword("");
+      setPushMfaTicket(null);
+      setPushMfaCode("");
+      setMessage("Garmin Workout Push connected.");
+      await refreshPushStatus();
+    } catch (err) {
+      setPushInlineError(err instanceof ApiError ? err.message : "MFA code rejected.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function onPushDisconnect() {
+    setPushBusy(true);
+    setError(null);
+    try {
+      await api.garminPushDisconnect();
+      setPushConnecting(false);
+      setPushMfaTicket(null);
+      setMessage("Garmin Workout Push disconnected.");
+      await refreshPushStatus();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not disconnect Workout Push.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function onImportTokenBundle(e: FormEvent) {
+    e.preventDefault();
+    setPushBusy(true);
+    setPushInlineError(null);
+    setError(null);
+    try {
+      await api.garminPushImportToken(tokenBundle);
+      setTokenBundle("");
+      setTokenImportOpen(false);
+      setMessage("Token bundle active.");
+      await refreshPushStatus();
+    } catch (err) {
+      setPushInlineError(err instanceof ApiError ? err.message : "Could not import token bundle.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  function onTokenFile(file: File | null) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === "string" ? reader.result : "";
+      setTokenBundle(text.trim());
+    };
+    reader.readAsText(file);
+  }
+
   const connected = status?.connection === "connected";
   const syncing = syncBusy || status?.sync_in_progress === true;
   const healthMetrics = (status?.health ?? []).filter((m) => !hiddenMetrics.has(m.key));
   const sync = SYNC[status?.last_sync_status ?? "never"];
   const run = status?.last_sync;
+  const pushConnected = pushStatus?.status === "connected";
+  const pushMeta = PUSH_STATUS[pushStatus?.status ?? "disconnected"];
 
   return (
     <>
@@ -533,6 +656,219 @@ export function SyncSettingsPage() {
                 {keyBusy ? "Saving…" : connected ? "Replace key" : "Connect"}
               </button>
             </form>
+          </div>
+        </section>
+
+        <section className="setting" aria-labelledby="set-garmin-push">
+          <div>
+            <h2 id="set-garmin-push">Garmin Workout Push</h2>
+            <p>
+              Push structured training-plan workouts to Garmin Connect so they sync to your watch.
+              Session tokens are encrypted; passwords are never stored.
+            </p>
+          </div>
+          <div className="setting-body">
+            <ul className="lines">
+              <li>
+                <div>
+                  <strong>Connection</strong>
+                  <div className="soft">
+                    Pushes structured workouts to Garmin Connect (auto-syncs to Forerunner 265S).
+                  </div>
+                </div>
+                <State tone={pushMeta.tone}>{pushMeta.label}</State>
+                {pushConnected ? (
+                  <ConfirmButton
+                    label="Disconnect"
+                    confirmLabel="Disconnect Workout Push"
+                    disabled={pushBusy}
+                    onConfirm={() => void onPushDisconnect()}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={pushBusy}
+                    onClick={() => {
+                      setPushConnecting(true);
+                      setPushInlineError(null);
+                      setPushMfaTicket(null);
+                    }}
+                  >
+                    Connect
+                  </button>
+                )}
+              </li>
+            </ul>
+
+            {pushConnecting && !pushConnected ? (
+              <div className="garmin-push-flow">
+                {!pushMfaTicket ? (
+                  <form className="form-stack" onSubmit={(e) => void onPushConnect(e)}>
+                    <label className="input">
+                      <span>Email</span>
+                      <input
+                        type="email"
+                        name="garmin_push_email"
+                        autoComplete="username"
+                        inputMode="email"
+                        value={pushEmail}
+                        onChange={(e) => setPushEmail(e.target.value)}
+                        aria-label="Garmin account email"
+                        required
+                      />
+                    </label>
+                    <label className="input">
+                      <span>Password</span>
+                      <input
+                        type="password"
+                        name="garmin_push_password"
+                        autoComplete="current-password"
+                        value={pushPassword}
+                        onChange={(e) => setPushPassword(e.target.value)}
+                        aria-label="Garmin account password"
+                        required
+                      />
+                    </label>
+                    <div className="btn-row">
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={pushBusy || !pushEmail.trim() || !pushPassword}
+                      >
+                        {pushBusy ? "Connecting…" : "Continue"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={pushBusy}
+                        onClick={() => {
+                          setPushConnecting(false);
+                          setPushInlineError(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form className="form-stack" onSubmit={(e) => void onPushVerifyMfa(e)}>
+                    <label className="input">
+                      <span>MFA code</span>
+                      <input
+                        type="text"
+                        name="garmin_push_mfa"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="[0-9]*"
+                        maxLength={8}
+                        value={pushMfaCode}
+                        onChange={(e) => setPushMfaCode(e.target.value.replace(/\D/g, ""))}
+                        aria-label="Garmin MFA code"
+                        required
+                      />
+                    </label>
+                    <div className="btn-row">
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={pushBusy || pushMfaCode.length < 4}
+                      >
+                        {pushBusy ? "Verifying…" : "Verify"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={pushBusy}
+                        onClick={() => {
+                          setPushMfaTicket(null);
+                          setPushMfaCode("");
+                          setPushInlineError(null);
+                        }}
+                      >
+                        Back
+                      </button>
+                    </div>
+                  </form>
+                )}
+                {pushInlineError ? (
+                  <p className="garmin-push-error" role="status">
+                    {pushInlineError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            <ul className="lines">
+              <li className="garmin-push-disclosure">
+                <div>
+                  <button
+                    type="button"
+                    className="linkish"
+                    aria-expanded={tokenImportOpen}
+                    onClick={() => setTokenImportOpen((open) => !open)}
+                  >
+                    OVH IP blocked? Import token bundle
+                  </button>
+                  <div className="soft">
+                    Upload or paste a local token bundle if Garmin SSO blocks this server IP.
+                  </div>
+                  {pushConnected && pushStatus?.source === "token_bundle" ? (
+                    <div className="soft">
+                      Token bundle active
+                      {pushStatus.expires_at
+                        ? `, expires ${formatDate(pushStatus.expires_at)}`
+                        : ""}
+                    </div>
+                  ) : null}
+                </div>
+                <span />
+                <span />
+              </li>
+            </ul>
+
+            {tokenImportOpen ? (
+              <form className="form-stack" onSubmit={(e) => void onImportTokenBundle(e)}>
+                <label className="input">
+                  <span>Token bundle (JSON or base64)</span>
+                  <textarea
+                    name="garmin_token_bundle"
+                    rows={4}
+                    spellCheck={false}
+                    autoComplete="off"
+                    value={tokenBundle}
+                    onChange={(e) => setTokenBundle(e.target.value)}
+                    aria-label="Garmin token bundle"
+                  />
+                </label>
+                <label className="input">
+                  <span>Or choose a file</span>
+                  <input
+                    type="file"
+                    accept=".json,.txt,application/json,text/plain"
+                    aria-label="Garmin token bundle file"
+                    onChange={(e) => {
+                      onTokenFile(e.target.files?.[0] ?? null);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <div className="btn-row">
+                  <button
+                    type="submit"
+                    className="btn"
+                    disabled={pushBusy || !tokenBundle.trim()}
+                  >
+                    {pushBusy ? "Importing…" : "Import bundle"}
+                  </button>
+                </div>
+                {pushInlineError && !pushConnecting ? (
+                  <p className="garmin-push-error" role="status">
+                    {pushInlineError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
           </div>
         </section>
 

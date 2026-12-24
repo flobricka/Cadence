@@ -20,6 +20,7 @@ from app.schemas.coaching import AiProposalCreate, AiProposalOut, ProposedSessio
 from app.schemas.prs import EffortOut, PRReportOut
 from app.schemas.training_plan import TrainingPlanOut
 from app.services.coaching import CoachingError, create_proposal
+from app.services.garmin_push import GarminPushError, push_session_by_id, push_week
 from app.services.heatmap import build_heatmap
 from app.services.mcp_tokens import McpScopeError, require_scope
 from app.services.parsing import normalize_sport
@@ -313,6 +314,47 @@ WRITE_TOOL_CATALOG: list[dict[str, Any]] = [
                 },
             },
             "required": ["name", "start_date", "weeks"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "push_session_to_garmin",
+        "description": (
+            "Push one training-plan session to Garmin Connect as a structured "
+            "workout and schedule it on the session date (syncs to the watch). "
+            "Requires scope write:plans. Opt-in via MCP_WRITE_ENABLED."
+        ),
+        "required_scope": "write:plans",
+        "write": True,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "integer", "minimum": 1},
+            },
+            "required": ["session_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "push_week_to_garmin",
+        "description": (
+            "Push every session in a training-plan week to Garmin Connect "
+            "(upload + schedule). Requires scope write:plans. "
+            "Opt-in via MCP_WRITE_ENABLED."
+        ),
+        "required_scope": "write:plans",
+        "write": True,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "week_number": {"type": "integer", "minimum": 1},
+                "plan_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Optional plan id; omit for the active plan",
+                },
+            },
+            "required": ["week_number"],
             "additionalProperties": False,
         },
     },
@@ -879,6 +921,42 @@ async def _upsert_training_plan(
     return TrainingPlanOut.model_validate(loaded).model_dump(mode="json")
 
 
+async def _push_session_to_garmin(
+    db: AsyncSession, arguments: dict[str, Any] | None
+) -> dict[str, Any]:
+    args = _args(arguments)
+    session_id = args.get("session_id")
+    if not isinstance(session_id, int) or isinstance(session_id, bool) or session_id < 1:
+        raise ValueError("session_id must be a positive integer")
+    try:
+        result = await push_session_by_id(db, session_id)
+    except GarminPushError as exc:
+        raise ValueError(exc.detail) from exc
+    return result.to_dict()
+
+
+async def _push_week_to_garmin(
+    db: AsyncSession, arguments: dict[str, Any] | None
+) -> dict[str, Any]:
+    args = _args(arguments)
+    week_number = args.get("week_number")
+    if (
+        not isinstance(week_number, int)
+        or isinstance(week_number, bool)
+        or week_number < 1
+    ):
+        raise ValueError("week_number must be a positive integer")
+    plan_id = args.get("plan_id")
+    if plan_id is not None and (
+        not isinstance(plan_id, int) or isinstance(plan_id, bool) or plan_id < 1
+    ):
+        raise ValueError("plan_id must be a positive integer")
+    try:
+        return await push_week(db, plan_id=plan_id, week_number=week_number)
+    except GarminPushError as exc:
+        raise ValueError(exc.detail) from exc
+
+
 async def call_tool(
     db: AsyncSession,
     token: McpToken,
@@ -916,6 +994,10 @@ async def call_tool(
         return await _create_coaching_proposal(db, token, arguments)
     if name == "upsert_training_plan":
         return await _upsert_training_plan(db, arguments)
+    if name == "push_session_to_garmin":
+        return await _push_session_to_garmin(db, arguments)
+    if name == "push_week_to_garmin":
+        return await _push_week_to_garmin(db, arguments)
 
     raise LookupError(f"Unknown tool: {name}")
 
