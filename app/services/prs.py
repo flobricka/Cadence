@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings
 from app.models.activity import Activity
 from app.services.parsing import is_running_sport
+from app.services.user_settings import race_goals
 
 # Standard race distances in meters (with matching tolerance)
 STANDARD_DISTANCES: dict[str, tuple[float, float]] = {
@@ -31,6 +32,7 @@ class EffortRecord:
     target_time_s: float | None = None
     time_gap_s: float | None = None
     pace_gap_s_per_km: float | None = None
+    race_date: date | None = None
 
 
 @dataclass
@@ -38,6 +40,7 @@ class PRReport:
     efforts: list[EffortRecord]
     longest_run: EffortRecord
     biggest_climb: EffortRecord
+    targets: dict[str, int]
 
 
 def _pace(distance_m: float | None, time_s: float | None) -> float | None:
@@ -65,11 +68,9 @@ async def compute_prs(
     activities = [a for a in result.scalars().all() if is_running_sport(a.sport)]
 
     efforts: list[EffortRecord] = []
-    targets = {
-        "5K": cfg.target_5k_seconds,
-        "10K": cfg.target_10k_seconds,
-        "Half Marathon": cfg.target_hm_seconds,
-    }
+    goals = await race_goals(session, cfg)
+    race_dates = {str(label): goal.race_date for label, goal in goals.items()}
+    targets = {str(label): goal.target_time_s for label, goal in goals.items()}
 
     for label, (distance_m, tol) in STANDARD_DISTANCES.items():
         candidates = [
@@ -93,6 +94,7 @@ async def compute_prs(
                 target_time_s=target,
                 time_gap_s=(best_time - target) if best_time is not None else None,
                 pace_gap_s_per_km=(pace - target_pace) if pace is not None else None,
+                race_date=race_dates[label],
             )
         )
 
@@ -127,4 +129,9 @@ async def compute_prs(
         achieved_at=climb.start_time if climb else None,
     )
 
-    return PRReport(efforts=efforts, longest_run=longest_run, biggest_climb=biggest_climb)
+    return PRReport(
+        efforts=efforts,
+        longest_run=longest_run,
+        biggest_climb=biggest_climb,
+        targets=targets,
+    )

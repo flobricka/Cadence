@@ -7,12 +7,13 @@ from fastapi import APIRouter
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.deps import CurrentUser, DbSession
+from app.deps import AppSettings, CurrentUser, DbSession
 from app.models.activity import Activity
 from app.models.daily_health import DailyHealth
 from app.models.personal_record import PersonalRecord
 from app.models.training_plan import TrainingPlan
 from app.schemas.export import ExportOut
+from app.services.user_settings import read_settings
 
 router = APIRouter(prefix="/export", tags=["export"])
 
@@ -51,7 +52,9 @@ def _activity_dict(activity: Activity) -> dict[str, Any]:
 
 
 @router.get("/json", response_model=ExportOut)
-async def export_json(db: DbSession, _user: CurrentUser) -> ExportOut:
+async def export_json(
+    db: DbSession, app_settings: AppSettings, user: CurrentUser
+) -> ExportOut:
     activities = list(
         (
             await db.execute(
@@ -129,4 +132,5 @@ async def export_json(db: DbSession, _user: CurrentUser) -> ExportOut:
             }
             for h in health
         ],
+        settings=(await read_settings(db, app_settings, user.id)).model_dump(mode="json"),
     )

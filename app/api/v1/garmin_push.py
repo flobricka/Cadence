@@ -111,7 +111,7 @@ async def push_session_to_garmin(
         result = await push_service.push_session_by_id(db, session_id)
     except GarminPushError as exc:
         raise _http(exc) from exc
-    detail = (
+    detail = result.detail or (
         f"Sent to Garmin for {result.garmin_scheduled_date.isoformat()}"
         if result.ok and result.garmin_scheduled_date
         else result.error

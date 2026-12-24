@@ -8,7 +8,14 @@ from sqlalchemy.orm import selectinload
 
 from app.deps import CurrentUser, DbSession
 from app.models.activity import Activity
-from app.schemas.activity import ActivityDetail, ActivityListOut, ActivityStreamOut, ActivitySummary
+from app.schemas.activity import (
+    ActivityDetail,
+    ActivityListOut,
+    ActivityStreamOut,
+    ActivitySummary,
+    RivalsOut,
+)
+from app.services.rivals import find_rivals
 
 router = APIRouter(prefix="/activities", tags=["activities"])
 
@@ -66,3 +73,15 @@ async def get_activity(
     if activity.stream is not None:
         detail.stream = ActivityStreamOut.model_validate(activity.stream)
     return detail
+
+
+@router.get("/{activity_id}/rivals", response_model=RivalsOut)
+async def get_rivals(activity_id: int, db: DbSession, _user: CurrentUser) -> RivalsOut:
+    activity = await db.get(Activity, activity_id)
+    if activity is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Activity not found")
+    rivals = await find_rivals(db, activity)
+    return RivalsOut(
+        last=ActivitySummary.model_validate(rivals.last) if rivals.last else None,
+        best=ActivitySummary.model_validate(rivals.best) if rivals.best else None,
+    )

@@ -490,11 +490,7 @@ async def _get_prs(db: AsyncSession, settings: Settings) -> dict[str, Any]:
         efforts=[EffortOut.model_validate(e, from_attributes=True) for e in report.efforts],
         longest_run=EffortOut.model_validate(report.longest_run, from_attributes=True),
         biggest_climb=EffortOut.model_validate(report.biggest_climb, from_attributes=True),
-        targets={
-            "5K": settings.target_5k_seconds,
-            "10K": settings.target_10k_seconds,
-            "Half Marathon": settings.target_hm_seconds,
-        },
+        targets=report.targets,
     )
     return out.model_dump(mode="json")
 
@@ -515,6 +511,7 @@ async def _get_heatmap(db: AsyncSession, arguments: dict[str, Any] | None) -> di
         total_distance_m=report.total_distance_m,
         total_duration_s=report.total_duration_s,
         total_activities=report.total_activities,
+        total_elevation_m=report.total_elevation_m,
     )
     return out.model_dump(mode="json")
 

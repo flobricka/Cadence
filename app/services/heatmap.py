@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.activity import Activity
+from app.services.parsing import sport_family
 
 
 @dataclass
@@ -17,6 +18,7 @@ class DaySquare:
     distance_m: float
     duration_s: float
     count: int
+    elevation_m: float = 0.0
 
 
 @dataclass
@@ -29,6 +31,7 @@ class HeatmapReport:
     total_distance_m: float
     total_duration_s: float
     total_activities: int
+    total_elevation_m: float = 0.0
 
 
 def _activity_day(start: datetime) -> date:
@@ -82,7 +85,9 @@ async def build_heatmap(
     year: int,
     *,
     today: date | None = None,
+    sport: str | None = None,
 ) -> HeatmapReport:
+    """Days of a year; `sport` keeps one family, such as "running" with trail runs."""
     year_start = datetime(year, 1, 1)
     year_end = datetime(year + 1, 1, 1)
     result = await session.execute(
@@ -91,7 +96,9 @@ async def build_heatmap(
             Activity.start_time < year_end,
         )
     )
-    activities = list(result.scalars().all())
+    activities = [
+        a for a in result.scalars().all() if sport is None or sport_family(a.sport) == sport
+    ]
 
     buckets: dict[date, DaySquare] = {}
     for activity in activities:
@@ -102,6 +109,7 @@ async def build_heatmap(
             buckets[day] = square
         square.distance_m += activity.distance_m or 0.0
         square.duration_s += activity.duration_s or 0.0
+        square.elevation_m += activity.elevation_gain_m or 0.0
         square.count += 1
 
     # Fill full year grid (zeros for empty days) for frontend convenience
@@ -130,6 +138,7 @@ async def build_heatmap(
         total_distance_m=sum(s.distance_m for s in buckets.values()),
         total_duration_s=sum(s.duration_s for s in buckets.values()),
         total_activities=sum(s.count for s in buckets.values()),
+        total_elevation_m=sum(s.elevation_m for s in buckets.values()),
     )
 
 

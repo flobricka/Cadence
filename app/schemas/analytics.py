@@ -10,6 +10,7 @@ class DaySquareOut(BaseModel):
     distance_m: float
     duration_s: float
     count: int
+    elevation_m: float = 0.0
 
 
 class HeatmapOut(BaseModel):
@@ -21,3 +22,4 @@ class HeatmapOut(BaseModel):
     total_distance_m: float
     total_duration_s: float
     total_activities: int
+    total_elevation_m: float = 0.0

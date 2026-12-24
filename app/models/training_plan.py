@@ -69,6 +69,8 @@ class TrainingPlanSession(Base):
     # Garmin Workout Push — idempotent re-push / schedule tracking
     garmin_workout_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     garmin_scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # The calendar entry, which must go when the session moves to another day.
+    garmin_schedule_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     garmin_pushed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

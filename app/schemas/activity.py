@@ -51,6 +51,13 @@ class ActivityListOut(BaseModel):
     page_size: int
 
 
+class RivalsOut(BaseModel):
+    """Earlier activities over about the same distance."""
+
+    last: ActivitySummary | None
+    best: ActivitySummary | None
+
+
 class ImportResultOut(BaseModel):
     created: int
     updated: int

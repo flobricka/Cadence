@@ -19,6 +19,7 @@ from app.models.training_plan import TrainingPlan, TrainingPlanSession
 from app.security.crypto import CryptoError, decrypt_bytes, encrypt_bytes
 from app.services.garmin.redact import assert_no_plaintext, redact_text, safe_error_message
 from app.services.garmin_workout_builder import build_workout_json as build_workout_json
+from app.services.training_plan_order import planned_date
 
 logger = logging.getLogger(__name__)
 
@@ -419,7 +420,7 @@ def session_date_for(
     plan: TrainingPlan,
     session: TrainingPlanSession,
 ) -> date:
-    """session_date = start_date + (week-1)*7 + (day_of_week-1). day_of_week is 1=Mon…7=Sun."""
+    """Date to schedule a session on. day_of_week is 1=Mon…7=Sun."""
     if plan.start_date is None:
         raise GarminPushError("Training plan has no start_date; cannot schedule on Garmin.")
     if session.day_of_week is None:
@@ -430,7 +431,7 @@ def session_date_for(
         dow = 1
     elif dow < 1 or dow > 7:
         raise GarminPushError("Session day_of_week must be 1–7 (Mon–Sun).")
-    return plan.start_date + timedelta(days=(session.week_number - 1) * 7 + (dow - 1))
+    return planned_date(plan.start_date, session.week_number, dow)
 
 
 async def _authenticated_client(session: AsyncSession) -> Any:
@@ -485,6 +486,7 @@ class PushSessionResult:
     garmin_scheduled_date: date | None = None
     garmin_pushed_at: datetime | None = None
     error: str | None = None
+    detail: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -498,7 +500,57 @@ class PushSessionResult:
                 self.garmin_pushed_at.isoformat() if self.garmin_pushed_at else None
             ),
             "error": self.error,
+            "detail": self.detail,
         }
+
+
+def _entry_id(entry: Any) -> str | None:
+    """Id of a Garmin calendar entry; its key differs between endpoints."""
+    if not isinstance(entry, dict):
+        return None
+    for key in ("workoutScheduleId", "scheduledWorkoutId", "scheduleId", "id"):
+        value = entry.get(key)
+        if isinstance(value, int | str) and str(value).isdigit():
+            return str(value)
+    return None
+
+
+def _calendar_entries(garmin: Any, session: TrainingPlanSession) -> list[str]:
+    """Entries that put this session's workout on the day it was last sent for."""
+    if session.garmin_schedule_id:
+        return [session.garmin_schedule_id]
+    if not session.garmin_workout_id or session.garmin_scheduled_date is None:
+        return []
+    # Sent by a release that did not keep the entry id: look the day up.
+    day = session.garmin_scheduled_date.isoformat()
+    try:
+        entries = garmin.get_scheduled_workouts_by_period(day, day)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Garmin calendar lookup failed: %s", redact_text(str(exc))[:200])
+        return []
+    found: list[str] = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        workout = entry.get("workout")
+        workout_id = entry.get("workoutId") or (
+            workout.get("workoutId") if isinstance(workout, dict) else None
+        )
+        entry_id = _entry_id(entry)
+        if entry_id and str(workout_id) == session.garmin_workout_id:
+            found.append(entry_id)
+    return found
+
+
+def _remove_entries(garmin: Any, entry_ids: list[str]) -> bool:
+    ok = True
+    for entry_id in entry_ids:
+        try:
+            garmin.unschedule_workout(entry_id)
+        except Exception as exc:  # noqa: BLE001
+            ok = False
+            logger.warning("Garmin unschedule failed: %s", redact_text(str(exc))[:200])
+    return ok
 
 
 async def push_session(
@@ -533,8 +585,25 @@ async def push_session(
         if not workout_id or workout_id == "None":
             raise GarminPushError("Garmin did not return a workout id")
 
-        garmin.schedule_workout(workout_id, scheduled.isoformat())
+        previous_date = session.garmin_scheduled_date
+        old_entries = _calendar_entries(garmin, session)
+        # Add the new date before removing the old one, so a failure in between
+        # leaves the workout on the calendar twice rather than not at all.
+        entry = garmin.schedule_workout(workout_id, scheduled.isoformat())
+        entry_id = _entry_id(entry)
+        cleared = _remove_entries(garmin, [e for e in old_entries if e != entry_id])
+        detail = None
+        if (
+            previous_date is not None
+            and previous_date != scheduled
+            and not (cleared and old_entries)
+        ):
+            detail = (
+                f"Sent, but the workout may still show on {previous_date:%b} {previous_date.day} "
+                "in Garmin. Remove it there."
+            )
         now = datetime.now(tz=UTC)
+        session.garmin_schedule_id = entry_id
         session.garmin_workout_id = workout_id
         session.garmin_scheduled_date = scheduled
         session.garmin_pushed_at = now
@@ -546,6 +615,7 @@ async def push_session(
             garmin_workout_id=workout_id,
             garmin_scheduled_date=scheduled,
             garmin_pushed_at=now,
+            detail=detail,
         )
     except GarminPushError as exc:
         session.garmin_push_error = exc.detail[:500]
@@ -604,6 +674,9 @@ async def push_week(
     sessions = [s for s in plan.sessions if s.week_number == week_number]
     if not sessions:
         raise GarminPushError(f"No sessions in week {week_number}", status_code=404)
+    sessions = [s for s in sessions if s.completed_activity_id is None]
+    if not sessions:
+        raise GarminPushError(f"Every session in week {week_number} is already done")
 
     client = await _authenticated_client(db)
     results: list[PushSessionResult] = []

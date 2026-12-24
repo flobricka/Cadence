@@ -24,9 +24,5 @@ async def get_prs(
         efforts=[_effort_out(e) for e in report.efforts],
         longest_run=_effort_out(report.longest_run),
         biggest_climb=_effort_out(report.biggest_climb),
-        targets={
-            "5K": settings.target_5k_seconds,
-            "10K": settings.target_10k_seconds,
-            "Half Marathon": settings.target_hm_seconds,
-        },
+        targets=report.targets,
     )
