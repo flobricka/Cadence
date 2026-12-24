@@ -66,6 +66,7 @@ export interface Effort {
   target_time_s: number | null;
   time_gap_s: number | null;
   pace_gap_s_per_km: number | null;
+  race_date?: string | null;
 }
 
 export interface PRReport {
@@ -80,6 +81,7 @@ export interface DaySquare {
   distance_m: number;
   duration_s: number;
   count: number;
+  elevation_m?: number;
 }
 
 export interface Heatmap {
@@ -91,6 +93,7 @@ export interface Heatmap {
   total_distance_m: number;
   total_duration_s: number;
   total_activities: number;
+  total_elevation_m?: number;
 }
 
 export interface RidgelineYear {
@@ -340,4 +343,53 @@ export interface McpTokenCreated extends McpToken {
 
 export interface ApiErrorBody {
   detail?: string | Array<{ msg?: string }>;
+}
+
+export interface Rivals {
+  /** The latest earlier activity over about the same distance. */
+  last: ActivitySummary | null;
+  /** The fastest one. */
+  best: ActivitySummary | null;
+}
+
+export type RaceLabel = "5K" | "10K" | "Half Marathon";
+
+export interface RaceGoal {
+  target_time_s: number;
+  race_date: string | null;
+}
+
+export type Kit = "munich" | "lilac" | "tartan" | "cinder";
+export type MotionLevel = "full" | "calm" | "off";
+export type BlockId = "week" | "twelve" | "goals" | "latest" | "beats" | "archive";
+
+export interface OverviewBlock {
+  id: BlockId;
+  wide: boolean;
+  hidden: boolean;
+}
+
+export interface InterfaceSettings {
+  kit: Kit;
+  motion: MotionLevel;
+  unit: "km" | "mi";
+  overview: OverviewBlock[];
+  /** Best times already celebrated. Null until the app has looked once. */
+  seen_bests: Partial<Record<RaceLabel, number>> | null;
+}
+
+export interface UserSettings {
+  goals: Record<RaceLabel, RaceGoal>;
+  interface: InterfaceSettings;
+}
+
+export interface UserSettingsPatch {
+  goals?: Partial<Record<RaceLabel, RaceGoal>>;
+  interface?: Partial<InterfaceSettings>;
+}
+
+export interface SessionMove {
+  session_id: number;
+  week_number: number;
+  day_of_week: number;
 }

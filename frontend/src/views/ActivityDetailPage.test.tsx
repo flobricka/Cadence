@@ -6,8 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityDetail } from "../api/types";
 import { ActivityDetailPage } from "./ActivityDetailPage";
 
-const { getActivity } = vi.hoisted(() => ({ getActivity: vi.fn() }));
-vi.mock("../api/client", () => ({ api: { getActivity } }));
+const { getActivity, getRivals } = vi.hoisted(() => ({ getActivity: vi.fn(), getRivals: vi.fn() }));
+vi.mock("../api/client", () => ({ api: { getActivity, getRivals } }));
 
 const base: ActivityDetail = {
   id: 7,
@@ -45,7 +45,10 @@ function renderPage() {
 }
 
 describe("ActivityDetailPage", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getRivals.mockResolvedValue({ last: null, best: null });
+  });
 
   it("claims nothing about zones or splits it has no data for", async () => {
     getActivity.mockResolvedValue(base);

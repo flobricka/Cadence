@@ -35,13 +35,15 @@ export function Empty({
 
 export interface ToastMessage {
   text: string;
-  tone: "good" | "bad";
+  tone: "good" | "bad" | "busy";
+  /** Drawn beside the text, such as a watch taking in workouts. */
+  visual?: ReactNode;
 }
 
 /** Outcome of an action, shown where the person is looking rather than at the page top. */
 export function Toast({ toast, onClose }: { toast: ToastMessage | null; onClose: () => void }) {
   useEffect(() => {
-    if (!toast || toast.tone === "bad") return;
+    if (!toast || toast.tone !== "good") return;
     const timer = window.setTimeout(onClose, 6000);
     return () => window.clearTimeout(timer);
   }, [toast, onClose]);
@@ -49,10 +51,13 @@ export function Toast({ toast, onClose }: { toast: ToastMessage | null; onClose:
   if (!toast) return null;
   return (
     <div className="toast" data-tone={toast.tone} role={toast.tone === "bad" ? "alert" : "status"}>
+      {toast.visual}
       <p>{toast.text}</p>
-      <button type="button" className="icon-btn" aria-label="Dismiss" onClick={onClose}>
-        <CloseIcon />
-      </button>
+      {toast.tone === "busy" ? null : (
+        <button type="button" className="icon-btn" aria-label="Dismiss" onClick={onClose}>
+          <CloseIcon />
+        </button>
+      )}
     </div>
   );
 }

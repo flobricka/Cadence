@@ -485,6 +485,10 @@ main {
   position: relative;
 }
 
+.year-oval {
+  position: relative;
+}
+
 .year-track svg {
   width: 100%;
   height: auto;
@@ -492,15 +496,32 @@ main {
   cursor: crosshair;
 }
 
-.lap-reveal {
-  stroke-dasharray: 1 1;
-  animation: lap 1500ms cubic-bezier(0.35, 0, 0.2, 1) backwards;
+.year-runner {
+  touch-action: none;
+  cursor: grab;
 }
 
-@keyframes lap {
-  from {
-    stroke-dashoffset: 1;
-  }
+.year-runner[data-dragging="true"] {
+  cursor: grabbing;
+}
+
+.rewind {
+  display: grid;
+  grid-template-columns: auto minmax(120px, 1fr) minmax(12em, auto) 7em;
+  align-items: center;
+  gap: 4px 16px;
+  margin-top: 4px;
+}
+
+.rewind input {
+  width: 100%;
+  accent-color: var(--mark-run);
+}
+
+.lenses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .infield {
@@ -678,6 +699,120 @@ a.week-bar:hover {
   line-height: 1;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+}
+
+/* The overview: blocks the person arranges --------------------------------- */
+
+.overview {
+  position: relative;
+}
+
+.arrange {
+  position: absolute;
+  top: 22px;
+  right: 0;
+  z-index: 1;
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(48px, 7vw, 80px) 56px;
+  padding-top: clamp(56px, 7vw, 80px);
+}
+
+/* Blocks answer to their own width, so each one works half and wide. */
+.block {
+  container-type: inline-size;
+}
+
+.block[data-wide="true"] {
+  grid-column: 1 / -1;
+}
+
+.arrange-bar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 14px 0;
+  border-bottom: 1.5px solid var(--ink);
+  background: var(--ground);
+}
+
+.overview[data-editing="true"] .overview-grid {
+  gap: 20px;
+  padding-top: 20px;
+}
+
+.overview[data-editing="true"] .block {
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.overview[data-editing="true"] .block[data-held="true"] {
+  border-style: dashed;
+  opacity: 0.4;
+}
+
+.block-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--subtle);
+}
+
+.block-tools > strong {
+  flex: 1;
+  min-width: 8em;
+}
+
+.block-tools .grip {
+  cursor: grab;
+  touch-action: none;
+}
+
+.block-width {
+  margin-inline: 4px;
+}
+
+.overview[data-editing="true"] .block-body {
+  height: 200px;
+  padding: 18px;
+  overflow: hidden;
+  opacity: 0.55;
+  mask-image: linear-gradient(#000 55%, transparent);
+}
+
+.block-ghost {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--sun);
+  box-shadow: 0 10px 24px rgb(10 20 30 / 0.28);
+  font-weight: 600;
+  pointer-events: none;
+  translate: -25px -50%;
+  rotate: 1deg;
+}
+
+.hidden-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
 }
 
 /* Archive table: one row a year, one bar a month ------------------------- */
@@ -1052,6 +1187,42 @@ a.week-bar:hover {
   transform: translateY(-50%);
 }
 
+.goal-editor {
+  display: grid;
+  gap: 20px;
+  justify-items: start;
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1.5px solid var(--ink);
+}
+
+.goal-fields {
+  display: grid;
+  grid-template-columns: 11rem minmax(160px, 1fr) 12rem;
+  align-items: end;
+  gap: 16px 24px;
+  width: 100%;
+}
+
+.goal-fields input[type="range"] {
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.goal-fields .goal-time {
+  font-size: 1.5rem;
+  font-weight: 650;
+  font-stretch: 88%;
+}
+
+.goal-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 48px;
+}
+
 /* Tables ------------------------------------------------------------------- */
 
 .scroll {
@@ -1214,6 +1385,33 @@ a.week-bar:hover {
   font-size: 1.25rem;
   font-weight: 650;
   font-stretch: 88%;
+}
+
+.race-pick {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.race-pick b {
+  font-size: 1.25rem;
+  font-stretch: 88%;
+}
+
+.race-pick b[data-lead]::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--mark-ride);
+}
+
+.race-pick b[data-lead="true"]::before {
+  background: var(--mark-run);
 }
 
 .scrub {
@@ -1495,6 +1693,151 @@ a.week-bar:hover {
   gap: 2px 8px;
   margin-top: 4px;
   font-size: 0.8125rem;
+}
+
+/* Moving sessions */
+.calendar[data-editing="true"] td[data-open="true"] {
+  outline: 1.5px dashed var(--line);
+  outline-offset: -4px;
+}
+
+.calendar td[data-over="yes"] {
+  box-shadow: inset 0 0 0 3px var(--mark-run);
+}
+
+.calendar td[data-over="no"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.movable {
+  position: relative;
+  margin-top: 4px;
+  cursor: grab;
+  animation: settle 260ms var(--ease);
+}
+
+.movable[data-moved="true"]::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--mark-run);
+}
+
+.movable[data-dragging="true"] {
+  z-index: 20;
+  margin: -6px;
+  padding: 6px;
+  border-radius: 4px;
+  background: var(--sun);
+  box-shadow: 0 10px 24px rgb(10 20 30 / 0.28);
+  pointer-events: none;
+  rotate: 1.5deg;
+}
+
+@keyframes settle {
+  from {
+    scale: 0.92;
+    opacity: 0.4;
+  }
+}
+
+.move-tools {
+  display: flex;
+  margin: 6px -6px 0;
+}
+
+.move-tools button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+}
+
+.move-tools button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.move-tools button:disabled {
+  opacity: 0.25;
+}
+
+.move-tools .grip {
+  cursor: grab;
+  touch-action: none;
+}
+
+.calendar[data-dragging="true"] * {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.move-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: 16px;
+  padding: 14px 0;
+  border-top: 1.5px solid var(--ink);
+  background: var(--ground);
+}
+
+.clash {
+  margin-top: 4px;
+  color: var(--warn);
+}
+
+/* An accepted change turns over to its new side. */
+.flip {
+  perspective: 900px;
+  display: grid;
+}
+
+.flip > * {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+}
+
+.flip[data-flipped="true"] .flip-front {
+  animation: flip-away 620ms cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+
+.flip-back {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 4px;
+  padding: 14px 18px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--lawn) 60%, var(--ground));
+  animation: flip-in 620ms cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+
+@keyframes flip-away {
+  to {
+    transform: rotateX(180deg);
+  }
+}
+
+@keyframes flip-in {
+  from {
+    transform: rotateX(-180deg);
+  }
 }
 
 .road {
@@ -1796,6 +2139,322 @@ a.week-bar:hover {
   align-items: start;
 }
 
+/* Lane change ------------------------------------------------------------------------ */
+
+.lane-changing::view-transition-group(root),
+.lane-changing::view-transition-old(root),
+.lane-changing::view-transition-new(root),
+.lane-changing::view-transition-new(lane-lines) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.lane-lines {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  pointer-events: none;
+  view-transition-name: lane-lines;
+}
+
+/* The runner at the head of each lane. */
+.lane-lines i {
+  position: absolute;
+  left: -14px;
+  width: 14px;
+  height: 20%;
+  background: var(--track-line);
+}
+
+.lane-lines i::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -16px;
+  width: 26px;
+  height: 26px;
+  margin-top: -13px;
+  border: 3px solid var(--track-line);
+  border-radius: 50%;
+  background: var(--mark-run);
+}
+
+.lane-lines i:nth-child(2) {
+  top: 20%;
+}
+.lane-lines i:nth-child(3) {
+  top: 40%;
+}
+.lane-lines i:nth-child(4) {
+  top: 60%;
+}
+.lane-lines i:nth-child(5) {
+  top: 80%;
+}
+
+/* Buttons that show their work ------------------------------------------------------- */
+
+.sync-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.sync-lap {
+  position: relative;
+}
+
+.sync-lap p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.watch {
+  flex: none;
+  overflow: visible;
+  margin-block: 4px;
+}
+
+.watch-ring {
+  fill: none;
+  stroke: var(--mark-run);
+  stroke-width: 6;
+  transform-origin: 48px 48px;
+}
+
+.watch[data-busy="true"] .watch-ring {
+  stroke-dasharray: 0.3 0.7;
+  animation: bezel 900ms linear infinite;
+}
+
+.watch-card {
+  fill: var(--sun);
+  stroke: #12263a;
+  stroke-width: 1.5;
+  opacity: 0;
+  animation: card-in 300ms cubic-bezier(0.5, 0, 0.8, 0.6);
+}
+
+@keyframes bezel {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes card-in {
+  from {
+    transform: translateX(var(--from));
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+}
+
+/* Look and motion --------------------------------------------------------------------- */
+
+.looks {
+  display: grid;
+  gap: 32px;
+}
+
+.looks h3 {
+  margin-bottom: 10px;
+}
+
+.looks p {
+  margin-top: 8px;
+}
+
+.kits {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kit {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 14px 14px 10px;
+  border-radius: var(--radius);
+  color: #12263a;
+  cursor: pointer;
+}
+
+.kit input {
+  position: absolute;
+  opacity: 0;
+}
+
+.kit span {
+  font-weight: 560;
+}
+
+.kit:has(input:checked) {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.kit:has(input:focus-visible) {
+  outline: 3px solid var(--mark-run);
+  outline-offset: 3px;
+}
+
+.look-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 24px 32px;
+}
+
+/* A new best ------------------------------------------------------------------------- */
+
+.tape {
+  width: min(720px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: clamp(20px, 4vw, 36px);
+  overflow: hidden auto;
+  border: 0;
+  border-radius: 10px;
+  background: var(--orange);
+  color: var(--ink);
+}
+
+.tape::backdrop {
+  background: rgb(10 20 30 / 0.55);
+}
+
+.tape h2 {
+  font-size: clamp(1.75rem, 6vw, 2.75rem);
+}
+
+.tape .soft {
+  color: var(--ink);
+}
+
+.tape > p {
+  margin-top: 8px;
+}
+
+.tape-lane {
+  height: clamp(110px, 24vw, 160px);
+  margin: 24px calc(-1 * clamp(20px, 4vw, 36px));
+  border-block: 4px solid var(--track-line);
+  background: var(--track);
+}
+
+.tape-lane svg {
+  width: 100%;
+  height: 100%;
+}
+
+.tape-ribbon {
+  fill: none;
+  stroke: var(--target);
+  stroke-width: 11;
+  stroke-linecap: round;
+}
+
+.tape-time {
+  font-size: clamp(3.5rem, 15vw, 6rem);
+  font-weight: 660;
+  font-stretch: 84%;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.tape .btn-row {
+  margin-top: 24px;
+}
+
+.confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.confetti i {
+  position: absolute;
+  top: -40px;
+  width: 9px;
+  height: 26px;
+  animation: confetti 2s cubic-bezier(0.3, 0.1, 0.7, 1) both;
+}
+
+@keyframes confetti {
+  to {
+    transform: translateY(860px) rotate(640deg);
+  }
+}
+
+/* Half-width blocks on the overview --------------------------------------------------- */
+
+@container (max-width: 640px) {
+  .goal-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .goal {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr);
+    gap: 4px 12px;
+    align-items: baseline;
+  }
+
+  .goal > p {
+    grid-column: 2;
+  }
+
+  .run-row {
+    grid-template-columns: 62px minmax(0, 1fr) auto;
+    gap: 2px 14px;
+  }
+
+  .run-row .run-dist {
+    justify-content: flex-end;
+    font-weight: 600;
+  }
+
+  .run-row .run-dist i,
+  .run-row .run-extra {
+    display: none;
+  }
+
+  .run-row .run-pace {
+    grid-column: 3;
+    margin-top: -6px;
+    color: var(--ink-soft);
+    font-size: 0.875rem;
+  }
+
+  .run-row .run-date,
+  .run-row .run-name {
+    grid-row: span 2;
+  }
+
+  .years col.year-col {
+    width: 48px;
+  }
+
+  .years col.total-col {
+    width: 58px;
+  }
+
+  .month-cell {
+    height: 40px;
+    padding-inline: 1px;
+  }
+}
+
 /* Motion & small screens ----------------------------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
@@ -1805,6 +2464,14 @@ a.week-bar:hover {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* The same switch, from Settings. */
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
 }
 
 @media (max-width: 1080px) {
@@ -1838,6 +2505,14 @@ a.week-bar:hover {
 }
 
 @media (max-width: 900px) {
+  .overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .block-width {
+    display: none;
+  }
+
   .season,
   .split,
   .run-hero,
@@ -1901,6 +2576,38 @@ a.week-bar:hover {
     display: none;
   }
 
+  .calendar[data-editing="true"] td[data-open="true"] {
+    display: block;
+    padding-block: 8px;
+  }
+
+  .calendar td:has(.movable) {
+    grid-template-columns: 82px minmax(0, 1fr);
+  }
+
+  .movable {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 126px;
+    align-items: center;
+    grid-column: 2;
+    margin: 0;
+  }
+
+  .movable .move-tools {
+    grid-area: 1 / 2 / span 2 / 2;
+    margin: 0;
+  }
+
+  .move-tools button {
+    height: 44px;
+  }
+
+  .movable[data-moved="true"]::before {
+    top: -4px;
+    left: -10px;
+    right: auto;
+  }
+
   .calendar td {
     display: grid;
     grid-template-columns: 82px 64px minmax(0, 1fr);
@@ -1941,6 +2648,24 @@ a.week-bar:hover {
 }
 
 @media (max-width: 760px) {
+  .rewind {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .rewind input {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .goal-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .goal-fields input[type="range"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
   .topnav {
     display: none;
   }
@@ -1959,6 +2684,32 @@ a.week-bar:hover {
 
   .toast {
     bottom: 92px;
+  }
+
+  .move-bar {
+    bottom: 62px;
+  }
+
+  .block-tools > strong {
+    min-width: 0;
+  }
+
+  .race-pick {
+    justify-content: space-between;
+    gap: 4px 14px;
+  }
+
+  .race-pick b {
+    order: -1;
+    font-size: 1.0625rem;
+  }
+
+  .race-pick > span {
+    order: -2;
+  }
+
+  .kits {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .infield {

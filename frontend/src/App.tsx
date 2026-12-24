@@ -4,6 +4,7 @@ import { AuthProvider } from "./auth/AuthContext";
 import { LoginPage } from "./auth/LoginPage";
 import { RequireAuth } from "./auth/RequireAuth";
 import { AppShell } from "./layout/AppShell";
+import { SettingsProvider } from "./lib/settings";
 import { ActivityDetailPage } from "./views/ActivityDetailPage";
 import { ActivityListPage } from "./views/ActivityListPage";
 import { DashboardPage } from "./views/DashboardPage";
@@ -19,7 +20,9 @@ export default function App() {
         <Route
           element={
             <RequireAuth>
-              <AppShell />
+              <SettingsProvider>
+                <AppShell />
+              </SettingsProvider>
             </RequireAuth>
           }
         >

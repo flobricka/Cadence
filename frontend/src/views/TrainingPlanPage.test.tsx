@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AiProposal, TrainingPlan } from "../api/types";
 import { AuthProvider } from "../auth/AuthContext";
@@ -96,6 +96,7 @@ const { apiMock } = vi.hoisted(() => ({
     garminPushStatus: vi.fn(),
     pushSessionToGarmin: vi.fn(),
     pushWeekToGarmin: vi.fn(),
+    moveSessions: vi.fn(),
   },
 }));
 
@@ -421,5 +422,67 @@ describe("TrainingPlanPage Garmin push states", () => {
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Send week" }));
     await waitFor(() => expect(apiMock.pushWeekToGarmin).toHaveBeenCalledWith(1, 1));
+  });
+
+  it("offers no send button for a session that is done", async () => {
+    apiMock.garminPushStatus.mockResolvedValue({ status: "connected", source: "credentials", expires_at: null, updated_at: null });
+    apiMock.listTrainingPlans.mockResolvedValue({
+      items: [{ ...basePlan, sessions: [{ ...basePlan.sessions[0]!, completed_activity_id: 5 }] }],
+      total: 1,
+    });
+    renderPage();
+    expect(await screen.findByRole("link", { name: "Done" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Send/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move sessions" })).not.toBeInTheDocument();
+  });
+});
+
+describe("TrainingPlanPage moving sessions", () => {
+  const easy = { ...basePlan.sessions[0]!, day_of_week: 5 };
+  const plan: TrainingPlan = {
+    ...basePlan,
+    sessions: [
+      { ...easy, id: 1, garmin_workout_id: "7", garmin_pushed_at: "2025-10-06T08:00:00Z", garmin_scheduled_date: "2025-10-10" },
+      { ...easy, id: 2, day_of_week: 7, focus: "Long run" },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2025, 9, 8, 9) });
+    apiMock.listProposals.mockResolvedValue({ items: [], total: 0 });
+    apiMock.listTrainingPlans.mockResolvedValue({ items: [plan], total: 1 });
+    apiMock.garminPushStatus.mockResolvedValue({ status: "connected", source: "credentials", expires_at: null, updated_at: null });
+    apiMock.moveSessions.mockResolvedValue(plan);
+    apiMock.pushSessionToGarmin.mockResolvedValue({ session_id: 1, ok: true, error: null });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("moves with the arrows, saves once and updates Garmin", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Move sessions" }));
+    await user.click(screen.getByRole("button", { name: "Move Easy aerobic, Fri week 1 later" }));
+    expect(screen.getByText("1 session moved")).toBeInTheDocument();
+    expect(apiMock.moveSessions).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Save and update Garmin" }));
+    await waitFor(() => expect(apiMock.pushSessionToGarmin).toHaveBeenCalledWith(1));
+    expect(apiMock.moveSessions).toHaveBeenCalledWith(1, [{ session_id: 1, week_number: 1, day_of_week: 6 }]);
+    expect(await screen.findByText("1 session moved. Garmin is up to date.")).toBeInTheDocument();
+  });
+
+  it("undoes a step and leaves the plan alone on cancel", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Move sessions" }));
+    screen.getByRole("button", { name: /^Drag Easy aerobic/ }).focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByText("1 session moved")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByText("Nothing moved yet")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("heading", { name: "Every session" })).toBeInTheDocument();
+    expect(apiMock.moveSessions).not.toHaveBeenCalled();
   });
 });

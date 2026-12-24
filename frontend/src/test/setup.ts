@@ -19,3 +19,6 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: () => false,
   }),
 });
+
+// Tests check results, not animations; those that need motion turn it back on.
+document.documentElement.dataset.motion = "off";

@@ -1,4 +1,6 @@
 import type { DashboardArchive, MonthlySportKm } from "../api/types";
+import { distanceNumber } from "../lib/format";
+import { currentUnit } from "../lib/units";
 
 const INITIALS = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
 const monthName = new Intl.DateTimeFormat(undefined, { month: "long" });
@@ -25,6 +27,7 @@ export function ArchiveTable({ archive, year, onYear }: ArchiveTableProps) {
     byYear.set(row.year, [...(byYear.get(row.year) ?? []), row]);
   }
   const total = (m: MonthlySportKm) => m.running + m.cycling + m.other;
+  const show = (km: number) => `${distanceNumber(km * 1000, 0)} ${currentUnit()}`;
   const max = Math.max(1, ...archive.monthly_by_sport.map(total));
   const used = SPORTS.filter((s) => archive.monthly_by_sport.some((m) => m[s.key] > 0));
 
@@ -86,18 +89,18 @@ export function ArchiveTable({ archive, year, onYear }: ArchiveTableProps) {
                         />
                       ) : null,
                     )}
-                    <span className="sr-only">{Math.round(total(m))} km</span>
+                    <span className="sr-only">{show(total(m))}</span>
                     {total(m) > 0 ? (
                       <em aria-hidden="true">
-                        {NAMES[i]} {y}: {Math.round(total(m))} km
+                        {NAMES[i]} {y}: {show(total(m))}
                       </em>
                     ) : null}
                   </div>
                 </td>
               ))}
               <td>
-                {Math.round(months.reduce((s, m) => s + total(m), 0)).toLocaleString()}
-                <span className="soft hide-s"> km</span>
+                {distanceNumber(months.reduce((s, m) => s + total(m), 0) * 1000, 0)}
+                <span className="soft hide-s"> {currentUnit()}</span>
               </td>
             </tr>
           ))}

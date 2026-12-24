@@ -1,4 +1,5 @@
 import type { Effort } from "../api/types";
+import { currentUnit, unitMetres } from "./units";
 
 /** Share of each race to draw, so that the widest gap fills about half a lane. */
 export function laneWindow(efforts: Effort[]): number {
@@ -33,18 +34,16 @@ export function markStep(metres: number): number {
 }
 
 export interface Split {
-  km: number;
   label: string;
   time: number;
 }
 
-/** Even-pace times to pass each kilometre, ending with the finish. */
+/** Even-pace times to pass each kilometre or mile, ending with the finish. */
 export function paceBand(distanceM: number, targetS: number): Split[] {
-  const pace = targetS / (distanceM / 1000);
   const out: Split[] = [];
-  for (let km = 1; km < distanceM / 1000; km += 1) {
-    out.push({ km, label: `${km} km`, time: km * pace });
+  for (let n = 1; n * unitMetres() < distanceM; n += 1) {
+    out.push({ label: `${n} ${currentUnit()}`, time: ((n * unitMetres()) / distanceM) * targetS });
   }
-  out.push({ km: distanceM / 1000, label: "Finish", time: targetS });
+  out.push({ label: "Finish", time: targetS });
   return out;
 }

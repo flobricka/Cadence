@@ -83,6 +83,21 @@ export const ChevronRight = () => (
     <path d="m9.5 5 7 7-7 7" />
   </Icon>
 );
+export const ChevronUp = () => (
+  <Icon size={22}>
+    <path d="m5 14.5 7-7 7 7" />
+  </Icon>
+);
+export const ChevronDown = () => (
+  <Icon size={22}>
+    <path d="m5 9.5 7 7 7-7" />
+  </Icon>
+);
+export const GripIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
+    {[3, 9, 15].flatMap((y) => [6, 12].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.7" />))}
+  </svg>
+);
 export const LinkIcon = () => (
   <Icon size={20}>
     <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3A4.5 4.5 0 0 0 11 19.4l1-1" />

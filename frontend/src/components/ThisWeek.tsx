@@ -2,7 +2,8 @@ import { Link } from "react-router-dom";
 
 import type { ActivitySummary, TrainingPlan } from "../api/types";
 import { addDays, dayKey, isSameDay, relativeDay, startOfWeek } from "../lib/dates";
-import { dayName, formatKmShort, isRun } from "../lib/format";
+import { dayName, distanceNumber, formatDistance, isRun } from "../lib/format";
+import { currentUnit } from "../lib/units";
 import { nextSession, sessionDate } from "../lib/planCalendar";
 
 interface ThisWeekProps {
@@ -39,8 +40,8 @@ export function ThisWeek({ activities, plan }: ThisWeekProps) {
       <div className="band-head">
         <div>
           <h2>
-            {total > 0 ? `${formatKmShort(total * 1000)} this week` : "Nothing yet this week"}
-            {left > 0 ? `, ${formatKmShort(left * 1000)} to go` : ""}
+            {total > 0 ? `${formatDistance(total * 1000)} this week` : "Nothing yet this week"}
+            {left > 0 ? `, ${formatDistance(left * 1000)} to go` : ""}
           </h2>
         </div>
       </div>
@@ -64,8 +65,8 @@ export function ThisWeek({ activities, plan }: ThisWeekProps) {
                     style={{ height: `${(d.plannedKm / max) * 82}%` }}
                   >
                     <b className="soft">
-                      {d.plannedKm.toFixed(0)}
-                      <span className="sr-only"> km planned</span>
+                      {distanceNumber(d.plannedKm * 1000, 0)}
+                      <span className="sr-only"> {currentUnit()} planned</span>
                     </b>
                   </div>
                 ) : null}
@@ -78,9 +79,9 @@ export function ThisWeek({ activities, plan }: ThisWeekProps) {
                     style={{ height: d.doneKm > 0 ? `${(d.doneKm / max) * 82}%` : "8px" }}
                   >
                     <b className="num">
-                      {d.doneKm > 0 ? d.doneKm.toFixed(1) : ""}
+                      {d.doneKm > 0 ? distanceNumber(d.doneKm * 1000) : ""}
                       <span className="sr-only">
-                        {d.doneKm > 0 ? " km, " : ""}
+                        {d.doneKm > 0 ? ` ${currentUnit()}, ` : ""}
                         {first.title}
                       </span>
                     </b>
@@ -95,7 +96,7 @@ export function ThisWeek({ activities, plan }: ThisWeekProps) {
         {next ? (
           <p>
             <strong>Next: {next.session.focus ?? "session"}</strong>, {relativeDay(next.date, now)},{" "}
-            {formatKmShort(next.session.planned_distance_m)}
+            {formatDistance(next.session.planned_distance_m)}
             {next.session.zones ? ` in ${next.session.zones}` : ""}
           </p>
         ) : (

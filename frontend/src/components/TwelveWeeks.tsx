@@ -2,7 +2,8 @@ import { useState } from "react";
 
 import type { ActivitySummary } from "../api/types";
 import { weeklyVolumePace } from "../lib/analytics";
-import { formatKmShort } from "../lib/format";
+import { distanceNumber, formatDistance } from "../lib/format";
+import { currentUnit } from "../lib/units";
 
 const short = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
@@ -17,9 +18,9 @@ export function TwelveWeeks({ activities }: { activities: ActivitySummary[] }) {
   return (
     <div>
       <div className="band-head">
-        <h2>{formatKmShort(average * 1000)} in an average week</h2>
+        <h2>{formatDistance(average * 1000)} in an average week</h2>
       </div>
-      <div className="bars12" role="img" aria-label={`Weekly distance for the last 12 weeks: ${weeks.map((w) => Math.round(w.km)).join(", ")} km`} onPointerLeave={() => setActive(null)}>
+      <div className="bars12" role="img" aria-label={`Weekly distance for the last 12 weeks: ${weeks.map((w) => distanceNumber(w.km * 1000, 0)).join(", ")} ${currentUnit()}`} onPointerLeave={() => setActive(null)}>
         {weeks.map((w, i) => (
           <div
             key={w.weekStart}
@@ -33,7 +34,7 @@ export function TwelveWeeks({ activities }: { activities: ActivitySummary[] }) {
       <p className="bars12-axis num">
         {shown ? (
           <span>
-            Week of {short.format(new Date(shown.weekStart))}: {formatKmShort(shown.km * 1000)}
+            Week of {short.format(new Date(shown.weekStart))}: {formatDistance(shown.km * 1000)}
           </span>
         ) : (
           <>

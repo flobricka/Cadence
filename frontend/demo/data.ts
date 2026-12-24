@@ -16,9 +16,14 @@ import type {
   McpToken,
   Passkey,
   PRReport,
+  RaceLabel,
+  Rivals,
   TrainingPlan,
   TrainingPlanSession,
+  UserSettings,
 } from "../src/api/types";
+import { sessionDate } from "../src/lib/planCalendar";
+import { DEFAULT_OVERVIEW } from "../src/lib/settings";
 
 function mulberry32(seed: number) {
   let a = seed;
@@ -208,6 +213,11 @@ export const plan: TrainingPlan = {
   sessions,
 };
 
+export function scheduledDate(s: TrainingPlanSession): string | null {
+  const date = sessionDate(plan, s);
+  return date ? ymd(date) : null;
+}
+
 function bucket(sport: string): "running" | "cycling" | "other" {
   if (sport.includes("cycl")) return "cycling";
   return sport.includes("run") ? "running" : "other";
@@ -244,12 +254,14 @@ export function archive(from: number, to: number, sport?: string): DashboardArch
   };
 }
 
-export function heatmap(year: number): Heatmap {
-  const map = new Map<string, { distance_m: number; duration_s: number; count: number }>();
+export function heatmap(year: number, sport?: string): Heatmap {
+  const map = new Map<string, { distance_m: number; duration_s: number; elevation_m: number; count: number }>();
   for (const a of all) {
+    if (sport && bucket(a.sport) !== sport) continue;
     const d = new Date(a.start_time);
     if (d.getFullYear() !== year) continue;
-    const row = map.get(ymd(d)) ?? { distance_m: 0, duration_s: 0, count: 0 };
+    const row = map.get(ymd(d)) ?? { distance_m: 0, duration_s: 0, elevation_m: 0, count: 0 };
+    row.elevation_m += a.elevation_gain_m ?? 0;
     row.distance_m += a.distance_m ?? 0;
     row.duration_s += a.duration_s ?? 0;
     row.count += 1;
@@ -259,7 +271,7 @@ export function heatmap(year: number): Heatmap {
   let longest = 0;
   let run = 0;
   for (let d = new Date(year, 0, 1); d.getFullYear() === year; d = new Date(year, d.getMonth(), d.getDate() + 1)) {
-    const row = map.get(ymd(d)) ?? { distance_m: 0, duration_s: 0, count: 0 };
+    const row = map.get(ymd(d)) ?? { distance_m: 0, duration_s: 0, elevation_m: 0, count: 0 };
     run = row.count ? run + 1 : 0;
     longest = Math.max(longest, run);
     days.push({ day: ymd(d), ...row });
@@ -282,12 +294,14 @@ export function heatmap(year: number): Heatmap {
     longest_streak: longest,
     quiet_weeks: quiet,
     total_distance_m: days.reduce((s, d) => s + d.distance_m, 0),
+    total_elevation_m: days.reduce((s, d) => s + d.elevation_m, 0),
     total_duration_s: days.reduce((s, d) => s + d.duration_s, 0),
     total_activities: days.reduce((s, d) => s + d.count, 0),
   };
 }
 
-function effort(label: string, a: ActivitySummary, metres: number, target: number): Effort {
+function effort(label: RaceLabel, a: ActivitySummary, metres: number): Effort {
+  const { target_time_s: target, race_date } = settings.goals[label];
   const time = a.duration_s as number;
   const pace = a.avg_pace_s_per_km as number;
   return {
@@ -298,6 +312,7 @@ function effort(label: string, a: ActivitySummary, metres: number, target: numbe
     activity_id: a.id,
     achieved_at: a.start_time,
     target_time_s: target,
+    race_date,
     time_gap_s: time - target,
     pace_gap_s_per_km: pace - target / (metres / 1000),
   };
@@ -310,15 +325,49 @@ export function prs(): PRReport {
   const none = { target_time_s: null, time_gap_s: null, pace_gap_s_per_km: null };
   return {
     efforts: [
-      effort("5K", best5k, 5000, 1140),
-      effort("10K", best10k, 10000, 2400),
-      effort("Half Marathon", bestHalf, 21097.5, 5400),
+      effort("5K", best5k, 5000),
+      effort("10K", best10k, 10000),
+      effort("Half Marathon", bestHalf, 21097.5),
     ],
     longest_run: { label: "Longest Run", distance_m: longest.distance_m, best_time_s: longest.duration_s, best_pace_s_per_km: longest.avg_pace_s_per_km, activity_id: longest.id, achieved_at: longest.start_time, ...none },
     biggest_climb: { label: "Biggest Climb", distance_m: climb.distance_m, best_time_s: climb.elevation_gain_m, best_pace_s_per_km: null, activity_id: climb.id, achieved_at: climb.start_time, ...none },
-    targets: { "5K": 1140, "10K": 2400, "Half Marathon": 5400 },
+    targets: Object.fromEntries(Object.entries(settings.goals).map(([k, g]) => [k, g.target_time_s])),
   };
 }
+
+/** The new 5K best that the first sync brings in, so the finish tape has something to do. */
+export function runFaster5k() {
+  best5k.duration_s = (best5k.duration_s as number) - 22;
+  best5k.avg_pace_s_per_km = best5k.duration_s / ((best5k.distance_m as number) / 1000);
+}
+
+export function rivals(id: number): Rivals {
+  const run = all.find((a) => a.id === id);
+  const near = all.filter(
+    (a) =>
+      run?.distance_m &&
+      a.distance_m &&
+      a.has_streams &&
+      bucket(a.sport) === bucket(run.sport) &&
+      a.start_time < run.start_time &&
+      Math.abs(a.distance_m - run.distance_m) <= Math.max(250, run.distance_m * 0.05),
+  );
+  if (!near.length) return { last: null, best: null };
+  const pace = (a: ActivitySummary) => a.avg_pace_s_per_km ?? Infinity;
+  return {
+    last: near.reduce((a, b) => (a.start_time > b.start_time ? a : b)),
+    best: near.reduce((a, b) => (pace(a) <= pace(b) ? a : b)),
+  };
+}
+
+export const settings: UserSettings = {
+  goals: {
+    "5K": { target_time_s: 1140, race_date: null },
+    "10K": { target_time_s: 2400, race_date: null },
+    "Half Marathon": { target_time_s: 5400, race_date: `${now.getFullYear() + 1}-10-17` },
+  },
+  interface: { kit: "munich", motion: "full", unit: "km", overview: DEFAULT_OVERVIEW, seen_bests: null },
+};
 
 /** Invented GPS, pace, heart rate and altitude, one sample every five seconds. */
 function stream(a: ActivitySummary): ActivityStream | null {
