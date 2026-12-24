@@ -141,13 +141,28 @@ async def find_existing(
     )
 
 
+def _is_blank_metadata(value: object | None) -> bool:
+    """True when a user-editable string field is missing or whitespace-only."""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return value.strip() == ""
+    return False
+
+
 def _merge_fields(existing: Activity, payload: ActivityPayload) -> bool:
     """Merge richer payload into existing row. Returns True if upgraded (streams added).
 
     FIT/API payloads may overwrite scalars and attach streams. CSV payloads only fill
     nulls and never clobber FIT-sourced fields, streams, or garmin_activity_id.
+
+    User-editable metadata (`title`, `notes`) is never overwritten when the existing
+    value is already non-empty — periodic Garmin re-syncs must not clobber MCP/UI edits
+    with generic device product names (e.g. ``fr265_small``).
     """
     upgraded = False
+    # title/notes: fill blanks only; never clobber user/MCP edits on re-sync.
+    user_editable_fields = frozenset({"title", "notes"})
     scalar_fields = (
         "sport",
         "title",
@@ -171,6 +186,10 @@ def _merge_fields(existing: Activity, payload: ActivityPayload) -> bool:
         new_val = getattr(payload, field)
         old_val = getattr(existing, field)
         if new_val is None:
+            continue
+        if field in user_editable_fields:
+            if _is_blank_metadata(old_val):
+                setattr(existing, field, new_val)
             continue
         # Prefer non-null / richer FIT values over sparse CSV; never downgrade FIT→CSV.
         if old_val is None or richer_source:
