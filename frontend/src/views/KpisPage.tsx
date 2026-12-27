@@ -8,11 +8,11 @@ import { Problem, Skeleton, Toast, type ToastMessage } from "../components/Feedb
 import { GoalEditor, type Goals } from "../components/GoalEditor";
 import { RaceLanes } from "../components/RaceLanes";
 import { PlayIcon } from "../layout/icons";
-import { formatClimb, formatDate, formatDay, formatDistance, formatDuration, formatPace } from "../lib/format";
+import { formatClimb, formatDate, formatDay, formatDistance, formatDuration, formatPace, formatPaceGap } from "../lib/format";
 import { paceBand } from "../lib/raceLanes";
 import { goalYears, RACES, raceFor } from "../lib/races";
 import { useSettings } from "../lib/settings";
-import { currentUnit, paceInUnit } from "../lib/units";
+import { currentUnit } from "../lib/units";
 import { useLoad } from "../lib/useLoad";
 
 const loadPRs = () => api.getPRs();
@@ -202,7 +202,7 @@ export function KpisPage() {
                             </strong>
                             <div className="soft small">
                               {e.pace_gap_s_per_km != null && e.pace_gap_s_per_km > 0
-                                ? `${Math.round(paceInUnit(e.pace_gap_s_per_km))} s per ${currentUnit()}`
+                                ? formatPaceGap(e.pace_gap_s_per_km)
                                 : ""}
                             </div>
                           </td>

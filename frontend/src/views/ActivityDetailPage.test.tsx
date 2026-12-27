@@ -74,7 +74,7 @@ describe("ActivityDetailPage", () => {
     });
     renderPage();
     expect(
-      await screen.findByRole("heading", { name: "Second half 20 s per km faster" }),
+      await screen.findByRole("heading", { name: "Second half 20.0 s/km faster" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "75% of the time in zone 2" })).toBeInTheDocument();
   });

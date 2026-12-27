@@ -17,6 +17,7 @@ import {
   formatDuration,
   formatPace,
   formatPaceClock,
+  formatPaceGap,
   isRun,
   sportLabel,
   stepsPerMinute,
@@ -74,11 +75,10 @@ function halvesTitle(rows: SplitRow[]): string {
   const first = meanPace(paced.slice(0, mid));
   const second = meanPace(paced.slice(mid));
   if (first == null || second == null) return "Lap by lap";
-  const diff = Math.round(paceInUnit(first - second));
-  if (Math.abs(diff) < 3) return "Even from start to finish";
-  return diff > 0
-    ? `Second half ${diff} s per ${currentUnit()} faster`
-    : `Second half ${-diff} s per ${currentUnit()} slower`;
+  const diff = first - second;
+  if (Math.abs(Math.round(paceInUnit(diff))) < 3) return "Even from start to finish";
+  const gap = formatPaceGap(Math.abs(diff)).replace(/^\+/, "");
+  return diff > 0 ? `Second half ${gap} faster` : `Second half ${gap} slower`;
 }
 
 /** Playback, scrubbing and hover all move the same sample index. */
@@ -170,7 +170,7 @@ function Replay({ activity, samples }: { activity: ActivityDetail; samples: RunS
             {steps != null ? (
               <div>
                 <b>{steps}</b>
-                <span>{run ? "steps a min" : "rpm"}</span>
+                <span>{run ? "Steps a minute" : "rpm"}</span>
               </div>
             ) : null}
           </div>

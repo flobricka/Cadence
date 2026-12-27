@@ -90,6 +90,7 @@ function formatDiffValue(key: string, value: unknown): string {
     if (key === "day_of_week") return dayName(value);
     if (key === "target_pace_s_per_km") return formatPace(value);
   }
+  if (key === "scheduled_date" && typeof value === "string") return formatDay(value);
   return String(value);
 }
 

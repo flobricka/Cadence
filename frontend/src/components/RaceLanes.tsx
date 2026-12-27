@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Effort } from "../api/types";
-import { formatDuration } from "../lib/format";
+import { formatDistanceExact, formatDuration } from "../lib/format";
 import { lanePositions, laneWindow, markStep } from "../lib/raceLanes";
 import { prefersReducedMotion } from "../lib/useSize";
 
 const RACE_MS = 6500;
-
-const metres = (m: number) => `${Math.round(m).toLocaleString()} m`;
 
 /**
  * The end of each race at even pace, frozen when the goal time crosses the
@@ -54,7 +52,7 @@ export function RaceLanes({ efforts, runId }: { efforts: Effort[]; runId: number
                 <div className="lane-run">
                   {marks.map((m) => (
                     <span className="lane-mark num" key={m} style={{ left: left(1 - m / (distance * span)) }}>
-                      {metres(m)}
+                      {formatDistanceExact(m)}
                     </span>
                   ))}
                   <span className="lane-finish" aria-hidden="true" style={{ left: left(1) }} />
@@ -84,7 +82,7 @@ export function RaceLanes({ efforts, runId }: { efforts: Effort[]; runId: number
                       <strong className="lane-big">Goal beaten</strong>
                     ) : (
                       <>
-                        <strong className="lane-big">{metres(behind)}</strong>
+                        <strong className="lane-big">{formatDistanceExact(behind)}</strong>
                         <span>behind</span>
                       </>
                     )}
