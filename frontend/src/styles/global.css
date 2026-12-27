@@ -1352,6 +1352,21 @@ a.week-bar:hover {
   text-align: right;
 }
 
+.data tbody tr:has(a) {
+  transition: background 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.data tbody tr:has(a):focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .data tbody tr:has(a):hover {
+    background: var(--subtle);
+  }
+}
+
 .band-card {
   padding: 24px;
   border-radius: var(--radius);
@@ -1997,11 +2012,28 @@ a.week-bar:hover {
   align-items: center;
   min-height: 64px;
   padding-block: 10px;
-  border-bottom: 1px solid var(--line);
 }
 
-.lines > li:first-child {
+.lines > li + li {
   border-top: 1px solid var(--line);
+}
+
+.lines > li:has(a) {
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  transition: background 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.lines > li:has(a):focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .lines > li:has(a):hover {
+    background: var(--subtle);
+  }
 }
 
 .lines > li > :last-child {
@@ -2179,8 +2211,9 @@ a.week-bar:hover {
 }
 
 .garmin-push-pill[data-state="synced"] {
-  border-color: var(--line);
-  color: var(--good);
+  color: var(--ink-muted);
+  border-color: var(--border);
+  background: transparent;
 }
 
 .garmin-push-pill[data-state="error"] {

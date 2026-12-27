@@ -128,7 +128,7 @@ export function ActivityListPage() {
                 {complete ? (
                   <p className="num">
                     {km > 0 ? `${formatDistance(km)} in ` : ""}
-                    {group.items.length} {group.items.length === 1 ? "activity" : "activities"}
+                    {group.items.length.toLocaleString()} {group.items.length === 1 ? "activity" : "activities"}
                   </p>
                 ) : null}
               </div>
@@ -173,7 +173,7 @@ export function ActivityListPage() {
               {loading ? "Loading…" : "Show older"}
             </button>
             <span className="soft num">
-              {items.length} of {total?.toLocaleString()}
+              {items.length.toLocaleString()} of {total?.toLocaleString()}
             </span>
           </div>
         ) : null}

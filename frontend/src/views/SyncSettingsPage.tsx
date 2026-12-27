@@ -659,7 +659,7 @@ export function SyncSettingsPage() {
                   aria-label="Garmin key expiry date"
                 />
               </label>
-              <button type="submit" className="btn btn-primary" disabled={keyBusy || !apiKey.trim()}>
+              <button type="submit" className="btn" disabled={keyBusy || !apiKey.trim()}>
                 {keyBusy ? "Saving…" : connected ? "Replace key" : "Connect"}
               </button>
             </form>
@@ -691,7 +691,7 @@ export function SyncSettingsPage() {
                 ) : (
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className="btn"
                     disabled={pushBusy}
                     onClick={() => {
                       setPushConnecting(true);
@@ -737,7 +737,7 @@ export function SyncSettingsPage() {
                     <div className="btn-row">
                       <button
                         type="submit"
-                        className="btn btn-primary"
+                        className="btn"
                         disabled={pushBusy || !pushEmail.trim() || !pushPassword}
                       >
                         {pushBusy ? "Connecting…" : "Continue"}
@@ -775,7 +775,7 @@ export function SyncSettingsPage() {
                     <div className="btn-row">
                       <button
                         type="submit"
-                        className="btn btn-primary"
+                        className="btn"
                         disabled={pushBusy || pushMfaCode.length < 4}
                       >
                         {pushBusy ? "Verifying…" : "Verify"}
@@ -962,7 +962,7 @@ export function SyncSettingsPage() {
                     disabled={passkeyBusy}
                   />
                 </label>
-                <button type="submit" className="btn btn-primary" disabled={passkeyBusy}>
+                <button type="submit" className="btn" disabled={passkeyBusy}>
                   {passkeyBusy ? "Waiting…" : "Register passkey"}
                 </button>
               </form>
@@ -1058,7 +1058,7 @@ export function SyncSettingsPage() {
                 </label>
                 <button
                   type="submit"
-                  className="btn btn-primary"
+                  className="btn"
                   disabled={mcpBusy || !mcpLabel.trim() || mcpScopes.length === 0}
                 >
                   {mcpBusy ? "Creating…" : "Create token"}
@@ -1071,7 +1071,7 @@ export function SyncSettingsPage() {
                 <p>Copy this token now. It will not be shown again.</p>
                 <code>{createdMcpToken}</code>
                 <div className="btn-row">
-                  <button type="button" className="btn btn-primary" onClick={() => void onCopyMcpToken()}>
+                  <button type="button" className="btn" onClick={() => void onCopyMcpToken()}>
                     {copiedMcp ? "Copied" : "Copy"}
                   </button>
                   <button
